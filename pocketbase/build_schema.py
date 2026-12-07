@@ -5,11 +5,16 @@ Prevod supabase/schema.sql + migracija 2–8 u PocketBase kolekcije, uz
 multi-tenant izolaciju: svaka kolekcija ima obavezno polje `user` (relacija
 na `users`), a API pravila dozvoljavaju korisniku pristup samo svojim redovima.
 
-Import: PocketBase Admin → Settings → Import collections → nalepi JSON.
-
 Pokretanje:  python3 pocketbase/build_schema.py
+
+PAŽNJA pri uvozu u bazu koja već ima podatke: „Import collections“ poredi polja
+po ID-ju, ne po imenu. Zato su ID-jevi polja ZAKLJUČANI u tabeli `ID_POLJA`
+(isti kao na produkciji) i ne zavise od redosleda u ovom fajlu. Pre svakog uvoza:
+Merge uključen + pročitaj „Detected changes“ — očekuju se samo izmene koje si
+napravio. Kad se menjaju samo pravila, koristi `postavi_pravila.py` (bez uvoza).
 """
 import json
+import zlib
 from pathlib import Path
 
 USERS = "_pb_users_auth_"  # podrazumevani id kolekcije "users"
@@ -30,24 +35,116 @@ for cid in (C_CUSTOMERS, C_ORDERS, C_ITEMS, C_PUSH, C_SETTINGS,
     assert len(cid) == 15, cid
 
 # ── pravila pristupa ────────────────────────────────────────────────
-OWNER = '@request.auth.id != "" && user = @request.auth.id'
-CREATE = '@request.auth.id != "" && @request.body.user = @request.auth.id'
+# Blokiran nalog (admin konzola) gubi pristup i direktno preko PocketBase API-ja,
+# ne samo kroz app. Polje `blokiran` dodaje setup_saas_polja.py — pokreni ga PRE
+# uvoza ove šeme. Superuser (cron, admin) zaobilazi pravila.
+ACTIVE = '@request.auth.id != "" && @request.auth.blokiran = false'
+OWNER = ACTIVE + ' && user = @request.auth.id'
+CREATE = ACTIVE + ' && @request.body.user = @request.auth.id'
 UPDATE = OWNER + ' && (@request.body.user:isset = false || @request.body.user = @request.auth.id)'
 
 DATE_PATTERN = r"^\d{4}-\d{2}-\d{2}$"  # datumi kao "YYYY-MM-DD" (kao u Supabase-u, bez UTC pomeranja)
 
-_counter = 0
+# ── ID-jevi polja ───────────────────────────────────────────────────
+# PocketBase prepoznaje polje po ID-ju. Ako se ID u pb_schema.json razlikuje od
+# onog u bazi, uvoz to polje tretira kao drugo polje (preimenuje pogrešnu kolonu
+# ili obriše staru i napravi praznu). Zato su ID-jevi ovde zapisani onakvi kakvi
+# su na produkciji (stanje 7. dec 2026) i NE SMEJU se menjati.
+#   • Novo polje: samo ga dodaj u kolekciju. Dobija stabilan ID izveden iz
+#     „kolekcija.polje“ (ne zavisi od mesta u fajlu) — ne treba ga upisivati ovde.
+#   • Preimenovanje polja: upiši novo ime sa STARIM ID-jem u ovu tabelu, inače
+#     uvoz briše kolonu i pravi novu, praznu.
+ID_POLJA = {
+    "customers": {
+        "user": "relation0000001", "redni_broj": "number0000002", "ime": "text0000003",
+        "telefon": "text0000004", "napomena": "text0000005", "grad": "text0000006",
+        "adresa": "text0000007", "created": "autodate0000008", "updated": "autodate0000009",
+    },
+    "orders": {
+        "user": "relation0000010", "redni_broj": "number0000011", "customer": "relation0000012",
+        "kupac_ime": "text0000013", "kupac_telefon": "text0000014",
+        "datum_porudzbine": "text0000015", "datum_isporuke": "text0000016",
+        "vreme_isporuke": "text0000017", "proizvod": "text0000018", "opis": "text0000019",
+        "napomena": "text0000020", "slika": "file0000021", "tezina_kg": "number0000022",
+        "cena_po_kg": "number0000023", "total": "number0000024", "adresa": "text0000025",
+        "grad": "text0000026", "status": "select0000027", "reminded_2d": "bool0000028",
+        "reminded_1d": "bool0000029", "reminded_0d": "bool0000030", "reminded_2h": "bool0000031",
+        "transport_km": "number0000032", "transport_litara": "number0000033",
+        "transport_gorivo": "number0000034", "transport_amortizacija": "number0000035",
+        "transport_putarina": "number0000036", "transport_predlog": "number0000037",
+        "transport_cena": "number0000038", "dekoracija_cena": "number0000039",
+        "licno_preuzimanje": "bool0000040", "stari_put": "bool0000041",
+        "created": "autodate0000041", "updated": "autodate0000042",
+    },
+    "order_items": {
+        "user": "relation0000043", "order": "relation0000044", "redosled": "number0000045",
+        "naziv": "text0000046", "tezina_kg": "number0000047", "cena_po_kg": "number0000048",
+        "total": "number0000049", "created": "autodate0000050", "updated": "autodate0000051",
+    },
+    "push_subscriptions": {
+        "user": "relation0000052", "endpoint": "text0000053", "p256dh": "text0000054",
+        "auth": "text0000055", "created": "autodate0000056", "updated": "autodate0000057",
+    },
+    "app_settings": {
+        "user": "relation0000058", "naziv_biznisa": "text0000059", "brend_boja": "text0000061",
+        "brend_logo": "file0000062", "polaziste_adresa": "text0000060",
+        "polaziste_lat": "number0000061", "polaziste_lon": "number0000062",
+        "tip_goriva": "select0000066", "gorivo_cena_rsd": "number0000067",
+        "potrosnja_l_100km": "number0000064", "amortizacija_rsd_km": "number0000065",
+        "besplatna_dostava_od": "number0000066", "created": "autodate0000067",
+        "updated": "autodate0000068",
+    },
+    "asistent_podesavanja": {
+        "user": "relation0000073", "ukljucen": "bool0000074", "rezim_rada": "select0000075",
+        "radno_od": "text0000076", "radno_do": "text0000077", "katalog": "json0000078",
+        "min_dana_unapred": "number0000079", "kapacitet_dnevno": "number0000080",
+        "gradovi_dostave": "json0000081", "licno_preuzimanje_adresa": "text0000082",
+        "dodatna_pravila": "text0000083", "poruka_potvrde": "text0000084",
+        "poruka_odbijanja": "text0000085", "mesecni_budzet_usd": "number0000086",
+        "potroseno_usd": "number0000087", "potroseno_mesec": "text0000088",
+        "created": "autodate0000089", "updated": "autodate0000090",
+    },
+    "ig_veze": {
+        "user": "relation0000091", "ig_user_id": "text0000092", "ig_username": "text0000093",
+        "access_token": "text0000094", "token_istice": "date0000095",
+        "webhook_aktivan": "bool0000096", "created": "autodate0000097",
+        "updated": "autodate0000098",
+    },
+    "razgovori": {
+        "user": "relation0000099", "kanal": "select0000100", "spoljni_id": "text0000101",
+        "kupac_ime": "text0000102", "kupac_username": "text0000103", "rezim": "select0000104",
+        "rezim_do": "date0000105", "prikupljeno": "json0000106", "poslednja_kupac": "date0000107",
+        "prozor_do": "date0000108", "izvor": "text0000109", "follow_up_poslat": "bool0000110",
+        "obrada_od": "date0000111", "created": "autodate0000112", "updated": "autodate0000113",
+    },
+    "poruke": {
+        "user": "relation0000114", "razgovor": "relation0000115", "smer": "select0000116",
+        "tekst": "text0000117", "prilozi": "json0000118", "mid": "text0000119",
+        "tokeni_ulaz": "number0000120", "tokeni_izlaz": "number0000121",
+        "tokeni_kes": "number0000122", "trosak_usd": "number0000123", "greska": "text0000124",
+        "created": "autodate0000125", "updated": "autodate0000126",
+    },
+    "nacrti_porudzbina": {
+        "user": "relation0000127", "razgovor": "relation0000128", "status": "select0000129",
+        "podaci": "json0000130", "okvirna_cena": "number0000131", "order": "relation0000132",
+        "razlog_odbijanja": "text0000133", "created": "autodate0000134",
+        "updated": "autodate0000135",
+    },
+}
 
 
-def _fid(prefix):
-    global _counter
-    _counter += 1
-    return f"{prefix}{_counter:07d}"
+def _id_polja(kolekcija, polje, tip):
+    zakljucan = ID_POLJA.get(kolekcija, {}).get(polje)
+    if zakljucan:
+        assert zakljucan.startswith(tip), (kolekcija, polje, "tip polja ne odgovara zaključanom ID-ju")
+        return zakljucan
+    # isti oblik kao ID-jevi koje pravi PocketBase (npr. text3208210256)
+    return f"{tip}{zlib.crc32(f'{kolekcija}.{polje}'.encode())}"
 
 
 def base(name, typ, required=False, **extra):
     f = {
-        "id": _fid(typ),
+        "id": None,  # dodeljuje collection() — zavisi od imena kolekcije
         "name": name,
         "type": typ,
         "system": False,
@@ -119,6 +216,9 @@ def owner():
 def collection(cid, name, fields, indexes, create=CREATE,
                list_rule=OWNER, view=OWNER, update=UPDATE, delete=OWNER):
     # Pravilo None = samo superuser (nema pristupa preko korisničkog tokena).
+    fields = [*fields, *autodates()]
+    for f in fields:
+        f["id"] = _id_polja(name, f["name"], f["type"])
     return {
         "id": cid,
         "name": name,
@@ -129,7 +229,7 @@ def collection(cid, name, fields, indexes, create=CREATE,
         "createRule": create,
         "updateRule": update,
         "deleteRule": delete,
-        "fields": [id_field(), *fields, *autodates()],
+        "fields": [id_field(), *fields],
         "indexes": indexes,
     }
 
@@ -238,9 +338,8 @@ app_settings = collection(C_SETTINGS, "app_settings", [
 ])
 
 # ── AI asistent (docs/asistent-spec.md §2) ─────────────────────────
-# Sve ispod je dodato POSLE postojećih kolekcija: `_fid` je brojač, pa bi
-# ubacivanje polja iznad promenilo ID-jeve postojećih polja u pb_schema.json.
-# Nova polja i pomoćne funkcije zato uvek idu ovde, na kraj.
+# Kolekcije asistenta su uvezene na produkciju 7. dec 2026 (samo ovih pet,
+# sa Merge); njihovi ID-jevi polja su takođe zaključani u `ID_POLJA`.
 
 VREME_PATTERN = r"^([01]\d|2[0-3]):[0-5]\d$"  # "HH:MM"
 MESEC_PATTERN = r"^\d{4}-\d{2}$"  # "YYYY-MM"
@@ -375,5 +474,9 @@ for c in schema:
     ids = [f["id"] for f in c["fields"]]
     assert len(names) == len(set(names)), (c["name"], "duplikat imena polja")
     assert len(ids) == len(set(ids)), (c["name"], "duplikat id-a polja")
+    assert all(ids), (c["name"], "polje bez id-a")
+    # zaključano polje koje više ne postoji = verovatno preimenovano bez prenosa ID-ja
+    nestala = set(ID_POLJA.get(c["name"], {})) - set(names)
+    assert not nestala, (c["name"], "zaključana polja kojih nema u kolekciji", sorted(nestala))
 print(f"OK → {out}  ({len(schema)} kolekcija, "
       f"{sum(len(c['fields']) for c in schema)} polja)")

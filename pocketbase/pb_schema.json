@@ -4,11 +4,11 @@
     "name": "customers",
     "type": "base",
     "system": false,
-    "listRule": "@request.auth.id != \"\" && user = @request.auth.id",
-    "viewRule": "@request.auth.id != \"\" && user = @request.auth.id",
-    "createRule": "@request.auth.id != \"\" && @request.body.user = @request.auth.id",
-    "updateRule": "@request.auth.id != \"\" && user = @request.auth.id && (@request.body.user:isset = false || @request.body.user = @request.auth.id)",
-    "deleteRule": "@request.auth.id != \"\" && user = @request.auth.id",
+    "listRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
+    "viewRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
+    "createRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && @request.body.user = @request.auth.id",
+    "updateRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id && (@request.body.user:isset = false || @request.body.user = @request.auth.id)",
+    "deleteRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
     "fields": [
       {
         "id": "text3208210256",
@@ -152,11 +152,11 @@
     "name": "orders",
     "type": "base",
     "system": false,
-    "listRule": "@request.auth.id != \"\" && user = @request.auth.id",
-    "viewRule": "@request.auth.id != \"\" && user = @request.auth.id",
-    "createRule": "@request.auth.id != \"\" && @request.body.user = @request.auth.id",
-    "updateRule": "@request.auth.id != \"\" && user = @request.auth.id && (@request.body.user:isset = false || @request.body.user = @request.auth.id)",
-    "deleteRule": "@request.auth.id != \"\" && user = @request.auth.id",
+    "listRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
+    "viewRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
+    "createRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && @request.body.user = @request.auth.id",
+    "updateRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id && (@request.body.user:isset = false || @request.body.user = @request.auth.id)",
+    "deleteRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
     "fields": [
       {
         "id": "text3208210256",
@@ -571,7 +571,7 @@
         "required": false
       },
       {
-        "id": "autodate0000042",
+        "id": "autodate0000041",
         "name": "created",
         "type": "autodate",
         "system": false,
@@ -582,7 +582,7 @@
         "onUpdate": false
       },
       {
-        "id": "autodate0000043",
+        "id": "autodate0000042",
         "name": "updated",
         "type": "autodate",
         "system": false,
@@ -606,11 +606,11 @@
     "name": "order_items",
     "type": "base",
     "system": false,
-    "listRule": "@request.auth.id != \"\" && user = @request.auth.id",
-    "viewRule": "@request.auth.id != \"\" && user = @request.auth.id",
-    "createRule": "@request.auth.id != \"\" && @request.body.user = @request.auth.id",
-    "updateRule": "@request.auth.id != \"\" && user = @request.auth.id && (@request.body.user:isset = false || @request.body.user = @request.auth.id)",
-    "deleteRule": "@request.auth.id != \"\" && user = @request.auth.id",
+    "listRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
+    "viewRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
+    "createRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && @request.body.user = @request.auth.id",
+    "updateRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id && (@request.body.user:isset = false || @request.body.user = @request.auth.id)",
+    "deleteRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
     "fields": [
       {
         "id": "text3208210256",
@@ -627,7 +627,7 @@
         "autogeneratePattern": "[a-z0-9]{15}"
       },
       {
-        "id": "relation0000044",
+        "id": "relation0000043",
         "name": "user",
         "type": "relation",
         "system": false,
@@ -640,7 +640,7 @@
         "maxSelect": 1
       },
       {
-        "id": "relation0000045",
+        "id": "relation0000044",
         "name": "order",
         "type": "relation",
         "system": false,
@@ -653,7 +653,7 @@
         "maxSelect": 1
       },
       {
-        "id": "number0000046",
+        "id": "number0000045",
         "name": "redosled",
         "type": "number",
         "system": false,
@@ -665,7 +665,7 @@
         "onlyInt": true
       },
       {
-        "id": "text0000047",
+        "id": "text0000046",
         "name": "naziv",
         "type": "text",
         "system": false,
@@ -679,7 +679,7 @@
         "primaryKey": false
       },
       {
-        "id": "number0000048",
+        "id": "number0000047",
         "name": "tezina_kg",
         "type": "number",
         "system": false,
@@ -691,7 +691,7 @@
         "onlyInt": false
       },
       {
-        "id": "number0000049",
+        "id": "number0000048",
         "name": "cena_po_kg",
         "type": "number",
         "system": false,
@@ -703,7 +703,7 @@
         "onlyInt": false
       },
       {
-        "id": "number0000050",
+        "id": "number0000049",
         "name": "total",
         "type": "number",
         "system": false,
@@ -715,7 +715,7 @@
         "onlyInt": false
       },
       {
-        "id": "autodate0000051",
+        "id": "autodate0000050",
         "name": "created",
         "type": "autodate",
         "system": false,
@@ -726,7 +726,7 @@
         "onUpdate": false
       },
       {
-        "id": "autodate0000052",
+        "id": "autodate0000051",
         "name": "updated",
         "type": "autodate",
         "system": false,
@@ -747,11 +747,11 @@
     "name": "push_subscriptions",
     "type": "base",
     "system": false,
-    "listRule": "@request.auth.id != \"\" && user = @request.auth.id",
-    "viewRule": "@request.auth.id != \"\" && user = @request.auth.id",
-    "createRule": "@request.auth.id != \"\" && @request.body.user = @request.auth.id",
-    "updateRule": "@request.auth.id != \"\" && user = @request.auth.id && (@request.body.user:isset = false || @request.body.user = @request.auth.id)",
-    "deleteRule": "@request.auth.id != \"\" && user = @request.auth.id",
+    "listRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
+    "viewRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
+    "createRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && @request.body.user = @request.auth.id",
+    "updateRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id && (@request.body.user:isset = false || @request.body.user = @request.auth.id)",
+    "deleteRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
     "fields": [
       {
         "id": "text3208210256",
@@ -768,7 +768,7 @@
         "autogeneratePattern": "[a-z0-9]{15}"
       },
       {
-        "id": "relation0000053",
+        "id": "relation0000052",
         "name": "user",
         "type": "relation",
         "system": false,
@@ -781,7 +781,7 @@
         "maxSelect": 1
       },
       {
-        "id": "text0000054",
+        "id": "text0000053",
         "name": "endpoint",
         "type": "text",
         "system": false,
@@ -795,7 +795,7 @@
         "primaryKey": false
       },
       {
-        "id": "text0000055",
+        "id": "text0000054",
         "name": "p256dh",
         "type": "text",
         "system": false,
@@ -809,7 +809,7 @@
         "primaryKey": false
       },
       {
-        "id": "text0000056",
+        "id": "text0000055",
         "name": "auth",
         "type": "text",
         "system": false,
@@ -823,7 +823,7 @@
         "primaryKey": false
       },
       {
-        "id": "autodate0000057",
+        "id": "autodate0000056",
         "name": "created",
         "type": "autodate",
         "system": false,
@@ -834,7 +834,7 @@
         "onUpdate": false
       },
       {
-        "id": "autodate0000058",
+        "id": "autodate0000057",
         "name": "updated",
         "type": "autodate",
         "system": false,
@@ -855,11 +855,11 @@
     "name": "app_settings",
     "type": "base",
     "system": false,
-    "listRule": "@request.auth.id != \"\" && user = @request.auth.id",
-    "viewRule": "@request.auth.id != \"\" && user = @request.auth.id",
-    "createRule": "@request.auth.id != \"\" && @request.body.user = @request.auth.id",
-    "updateRule": "@request.auth.id != \"\" && user = @request.auth.id && (@request.body.user:isset = false || @request.body.user = @request.auth.id)",
-    "deleteRule": "@request.auth.id != \"\" && user = @request.auth.id",
+    "listRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
+    "viewRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
+    "createRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && @request.body.user = @request.auth.id",
+    "updateRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id && (@request.body.user:isset = false || @request.body.user = @request.auth.id)",
+    "deleteRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
     "fields": [
       {
         "id": "text3208210256",
@@ -876,7 +876,7 @@
         "autogeneratePattern": "[a-z0-9]{15}"
       },
       {
-        "id": "relation0000059",
+        "id": "relation0000058",
         "name": "user",
         "type": "relation",
         "system": false,
@@ -889,7 +889,7 @@
         "maxSelect": 1
       },
       {
-        "id": "text0000060",
+        "id": "text0000059",
         "name": "naziv_biznisa",
         "type": "text",
         "system": false,
@@ -935,7 +935,7 @@
         "protected": false
       },
       {
-        "id": "text0000063",
+        "id": "text0000060",
         "name": "polaziste_adresa",
         "type": "text",
         "system": false,
@@ -949,7 +949,7 @@
         "primaryKey": false
       },
       {
-        "id": "number0000064",
+        "id": "number0000061",
         "name": "polaziste_lat",
         "type": "number",
         "system": false,
@@ -961,7 +961,7 @@
         "onlyInt": false
       },
       {
-        "id": "number0000065",
+        "id": "number0000062",
         "name": "polaziste_lon",
         "type": "number",
         "system": false,
@@ -999,7 +999,7 @@
         "onlyInt": false
       },
       {
-        "id": "number0000068",
+        "id": "number0000064",
         "name": "potrosnja_l_100km",
         "type": "number",
         "system": false,
@@ -1011,7 +1011,7 @@
         "onlyInt": false
       },
       {
-        "id": "number0000069",
+        "id": "number0000065",
         "name": "amortizacija_rsd_km",
         "type": "number",
         "system": false,
@@ -1023,7 +1023,7 @@
         "onlyInt": false
       },
       {
-        "id": "number0000070",
+        "id": "number0000066",
         "name": "besplatna_dostava_od",
         "type": "number",
         "system": false,
@@ -1035,7 +1035,7 @@
         "onlyInt": false
       },
       {
-        "id": "autodate0000071",
+        "id": "autodate0000067",
         "name": "created",
         "type": "autodate",
         "system": false,
@@ -1046,7 +1046,7 @@
         "onUpdate": false
       },
       {
-        "id": "autodate0000072",
+        "id": "autodate0000068",
         "name": "updated",
         "type": "autodate",
         "system": false,
@@ -1066,11 +1066,11 @@
     "name": "asistent_podesavanja",
     "type": "base",
     "system": false,
-    "listRule": "@request.auth.id != \"\" && user = @request.auth.id",
-    "viewRule": "@request.auth.id != \"\" && user = @request.auth.id",
+    "listRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
+    "viewRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
     "createRule": null,
-    "updateRule": "@request.auth.id != \"\" && user = @request.auth.id && (@request.body.user:isset = false || @request.body.user = @request.auth.id) && @request.body.potroseno_usd:isset = false && @request.body.potroseno_mesec:isset = false",
-    "deleteRule": "@request.auth.id != \"\" && user = @request.auth.id",
+    "updateRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id && (@request.body.user:isset = false || @request.body.user = @request.auth.id) && @request.body.potroseno_usd:isset = false && @request.body.potroseno_mesec:isset = false",
+    "deleteRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
     "fields": [
       {
         "id": "text3208210256",
@@ -1448,8 +1448,8 @@
     "name": "razgovori",
     "type": "base",
     "system": false,
-    "listRule": "@request.auth.id != \"\" && user = @request.auth.id",
-    "viewRule": "@request.auth.id != \"\" && user = @request.auth.id",
+    "listRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
+    "viewRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
     "createRule": null,
     "updateRule": null,
     "deleteRule": null,
@@ -1662,8 +1662,8 @@
     "name": "poruke",
     "type": "base",
     "system": false,
-    "listRule": "@request.auth.id != \"\" && user = @request.auth.id",
-    "viewRule": "@request.auth.id != \"\" && user = @request.auth.id",
+    "listRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
+    "viewRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
     "createRule": null,
     "updateRule": null,
     "deleteRule": null,
@@ -1858,10 +1858,10 @@
     "name": "nacrti_porudzbina",
     "type": "base",
     "system": false,
-    "listRule": "@request.auth.id != \"\" && user = @request.auth.id",
-    "viewRule": "@request.auth.id != \"\" && user = @request.auth.id",
+    "listRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
+    "viewRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id",
     "createRule": null,
-    "updateRule": "@request.auth.id != \"\" && user = @request.auth.id && (@request.body.user:isset = false || @request.body.user = @request.auth.id)",
+    "updateRule": "@request.auth.id != \"\" && @request.auth.blokiran = false && user = @request.auth.id && (@request.body.user:isset = false || @request.body.user = @request.auth.id)",
     "deleteRule": null,
     "fields": [
       {
