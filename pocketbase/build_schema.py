@@ -266,6 +266,9 @@ def hidden_text(name, max_len=0):
 # Podešavanja asistenta: jedan red po korisnici. Čita i menja vlasnica,
 # OSIM brojača troška (potroseno_*) — njih upisuje samo server (superuser),
 # inače bi korisnica direktno preko PB API-ja mogla da poništi svoj budžet.
+# Red PRAVI samo superuser (seed skripta): „ima red“ je dozvola da asistent
+# za tu korisnicu zove model (test chat troši API kredit), pa ne sme da ga
+# napravi sama korisnica.
 BEZ_BROJACA = (' && @request.body.potroseno_usd:isset = false'
                ' && @request.body.potroseno_mesec:isset = false')
 
@@ -289,7 +292,7 @@ asistent_podesavanja = collection(C_ASIST_PODES, "asistent_podesavanja", [
     text("potroseno_mesec", pattern=MESEC_PATTERN),
 ], [
     "CREATE UNIQUE INDEX `idx_asist_podes_user` ON `asistent_podesavanja` (`user`)",
-], create=CREATE + BEZ_BROJACA, update=UPDATE + BEZ_BROJACA)
+], create=None, update=UPDATE + BEZ_BROJACA)
 
 # Veza sa Instagram nalogom: SAMO superuser (token nikad ne ide u browser).
 # UI čita status preko servera: pbUserVerified() → pbAdmin() sa user = {:uid}.

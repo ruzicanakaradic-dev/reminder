@@ -83,7 +83,8 @@ export type Kanal = "instagram" | "web_test";
 export type RezimRazgovora = "bot" | "ruzica" | "pauza";
 
 // Podaci o porudžbini prikupljeni iz razgovora (razgovori.prikupljeno).
-export type PrikupljenaStavka = { naziv: string; kolicina: number; jedinica: Jedinica };
+// `kategorija` razlikuje proizvode istog naziva (npr. „Pistać Malina“ kao premium i kao raw torta).
+export type PrikupljenaStavka = { naziv: string; kolicina: number; jedinica: Jedinica; kategorija?: string };
 
 export type PrikupljenaPolja = {
   stavke: PrikupljenaStavka[];
@@ -142,8 +143,9 @@ export type Poruka = {
 export type StatusNacrta = "na_cekanju" | "potvrdjen" | "odbijen" | "istekao";
 
 // Validiran nacrt: isti oblik kao OrderInput (da potvrda ide pravo u postojeći
-// saveOrder), plus slike koje je kupac poslao.
-export type NacrtPodaci = OrderInput & { prilozi?: string[] };
+// saveOrder), plus slike koje je kupac poslao. `test` = nacrt iz test chata:
+// prikazuje se sa oznakom TEST, ne zauzima termin i ne sme da postane porudžbina.
+export type NacrtPodaci = OrderInput & { prilozi?: string[]; test?: boolean };
 
 export type Nacrt = {
   id: string;

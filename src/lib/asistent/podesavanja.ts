@@ -1,5 +1,6 @@
 import "server-only";
 import { ClientResponseError } from "pocketbase";
+import { KorisnickaGreska } from "@/lib/greske";
 import { pbUser } from "@/lib/pb/server";
 import {
   DEFAULT_ASISTENT_PODESAVANJA,
@@ -63,12 +64,13 @@ export async function imaAsistenta(): Promise<boolean> {
 export async function sacuvajAsistentPodesavanja(
   unos: SirovUnosPodesavanja
 ): Promise<AsistentPodesavanja> {
-  const { pb, userId } = await pbUser();
+  const { pb } = await pbUser();
   const cisto = ocistiPodesavanja(unos);
   const res = await pb.collection(KOLEKCIJA).getList(1, 1, { fields: "id", skipTotal: true });
   const postojeci = res.items[0] as Rec | undefined;
-  const sacuvan = postojeci
-    ? await pb.collection(KOLEKCIJA).update(postojeci.id, cisto)
-    : await pb.collection(KOLEKCIJA).create({ ...cisto, user: userId });
+  // Red pravi samo server (seed / superuser): to je ujedno dozvola da asistent
+  // za ovu korisnicu troši model. Bez reda nema šta da se sačuva.
+  if (!postojeci) throw new KorisnickaGreska("Asistent još nije omogućen za ovaj nalog.");
+  const sacuvan = await pb.collection(KOLEKCIJA).update(postojeci.id, cisto);
   return podesavanjaIzZapisa(sacuvan as Rec);
 }

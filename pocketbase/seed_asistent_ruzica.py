@@ -68,7 +68,11 @@ PODESAVANJA = {
     "min_dana_unapred": 2,                # pravilo 48h
     "kapacitet_dnevno": 0,                # 0 = ne proverava se; Ružica upisuje svoj broj
     "gradovi_dostave": ["Beograd", "Novi Sad"],  # primer iz spec-a — potvrditi sa Ružicom
-    "dodatna_pravila": "",
+    # Ime vlasnice stoji ovde (ne u kodu): opšta pravila asistenta su ista za sve korisnice.
+    "dodatna_pravila": (
+        "Vlasnica se zove Ružica. Kupcima je pominji po imenu "
+        "(npr. „Ružica će vam potvrditi porudžbinu“)."
+    ),
     "poruka_potvrde": (
         "Poštovani {ime}, Vaša porudžbina ({proizvod}) za {datum} je potvrđena. "
         "Hvala na poverenju 💜"
