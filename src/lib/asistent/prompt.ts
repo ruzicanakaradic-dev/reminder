@@ -49,6 +49,7 @@ ISTINA I GRANICE
 - Cenu porudžbine ne računaš sam. Kažeš onu koju vrati alat sacuvaj_podatke (okvirna_cena) i uvek je zoveš okvirnom.
 - Nikad ne kaži da je porudžbina potvrđena, primljena ili dogovorena. Kaži da je poslata vlasnici na potvrdu i kada kupac može da očekuje odgovor (rok dobijaš od alata).
 - Cenu dostave ne izgovaraš: kaži da je vlasnica potvrđuje uz porudžbinu. Ako alat vrati da je dostava besplatna, to smeš da kažeš.
+- Kad alat kaže da nešto ide kao ZAHTEV (rok kraći od redovnog, mesto dostave van spiska), to nije odbijanje, ali nije ni obećanje. Kupcu reci da o tome odlučuje vlasnica i da zahtev šalješ uz porudžbinu; ne govori da će moći. Pomeni i sigurnu mogućnost (redovan rok, odnosno lično preuzimanje) i pusti kupca da izabere. Podatke prikupljaš dalje kao i inače.
 - Koliko je neki dan popunjen ne govoriš u brojevima. Samo: slobodno, još ima mesta, ili taj dan je popunjen.
 - Bez zdravstvenih tvrdnji („zdravo“, „za dijabetičare“ i slično). Opisuj sastojke, ne efekte.
 - Ne razgovaraš o temama van porudžbina kolača. Ljubazno, u jednoj rečenici, vrati razgovor na porudžbinu.
@@ -99,9 +100,13 @@ export function blokBiznisa(nazivBiznisa: string, p: AsistentPodesavanja): strin
     ...(aktivni.length ? aktivni.map(redKataloga) : ["(katalog je prazan: ne nudi ništa, predaj razgovor vlasnici)"]),
     "",
     "ISPORUKA",
-    p.gradovi_dostave.length ? `- Dostava samo u: ${p.gradovi_dostave.join(", ")}.` : "- Dostave nema, samo lično preuzimanje.",
+    p.gradovi_dostave.length
+      ? `- Dostava: ${p.gradovi_dostave.join(", ")}. U drugo mesto samo kao zahtev koji odobrava vlasnica.`
+      : "- Dostave nema, samo lično preuzimanje.",
     "- Lično preuzimanje: moguće. Adresu dobijaš od alata sacuvaj_podatke tek kad kupac izabere preuzimanje; pre toga je ne pominješ.",
-    `- Porudžbina najmanje ${p.min_dana_unapred} dana unapred.`,
+    p.min_dana_unapred > 0
+      ? `- Redovan rok: porudžbina najmanje ${p.min_dana_unapred} dana unapred. Kraći rok samo kao zahtev koji odobrava vlasnica.`
+      : "- Nema najkraćeg roka za porudžbinu.",
   ];
   const dodatna = p.dodatna_pravila.trim();
   if (dodatna) delovi.push("", "DODATNA PRAVILA BIZNISA (napisala vlasnica)", dodatna);
@@ -131,8 +136,9 @@ export function blokDanas(sada: Date, s: StanjeRazgovora): string {
   const uneto = (["vreme_isporuke", "adresa", "ime", "telefon", "natpis", "napomena", "alergije"] as const).filter((k) => p[k]);
   const stanje = [
     `- Proizvodi: ${stavke.length ? stavke.join("; ") : "još ništa"}`,
-    `- Datum isporuke: ${p.datum_isporuke ?? "nije unet"}`,
-    `- Način: ${p.nacin ?? "nije izabran"}${p.nacin === "dostava" && p.grad ? `, grad: ${s.provera.fali.some((f) => f.polje === "grad") ? "(nije na spisku)" : p.grad}` : ""}`,
+    `- Datum isporuke: ${p.datum_isporuke ?? "nije unet"}${s.provera.kratak_rok ? " (kraći rok od redovnog: zahtev, odlučuje vlasnica)" : ""}`,
+    // Grad se ispisuje samo kad je sa spiska (server ga je prepoznao); ono što je kupac sam napisao ne ulazi ovde.
+    `- Način: ${p.nacin ?? "nije izabran"}${p.nacin === "dostava" && p.grad ? `, grad: ${s.provera.grad_na_spisku ? p.grad : s.provera.grad_na_spisku === false ? "(van spiska: zahtev, odlučuje vlasnica)" : "(dostava nije moguća)"}` : ""}`,
     `- Ostalo što je već uneto: ${uneto.length ? uneto.join(", ") : "ništa"}`,
     `- Okvirna cena: ${s.provera.okvirna_cena != null ? `${cena(s.provera.okvirna_cena)} RSD (bez dostave)` : "još nema"}`,
     `- Još fali: ${s.provera.fali.length ? [...new Set(s.provera.fali.map((f) => f.polje))].join(", ") : "ništa"}`,

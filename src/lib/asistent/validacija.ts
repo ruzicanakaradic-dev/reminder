@@ -452,14 +452,16 @@ export function datumZaKupca(datum: string): string {
 // Koliko dana unapred se traži slobodan termin.
 export const DANA_PRETRAGE = 60;
 
-export type RazlogDatuma = "neispravan" | "prosao" | "prerano" | "pun" | "gusto";
+export type RazlogDatuma = "neispravan" | "prosao" | "pun" | "kratak_rok" | "gusto";
 
 export type ProveraDatuma = {
   ok: boolean;
-  // ok=false: neispravan / prosao / prerano / pun. ok=true: bez razloga, ili
-  // "gusto" (termin je skoro popunjen — „još ima mesta“).
+  // ok=false: neispravan / prosao / pun.
+  // ok=true: bez razloga, "gusto" (termin je skoro popunjen — „još ima mesta“)
+  // ili "kratak_rok": datum je pre redovnog roka, pa porudžbina ide kao ZAHTEV
+  // — vlasnica odlučuje da li može da je uklopi. Kratak rok se NE odbija.
   razlog?: RazlogDatuma;
-  najraniji_moguci: string | null; // prvi slobodan dan uopšte (null = nema ga u narednih 60 dana)
+  najraniji_moguci: string | null; // prvi slobodan dan po redovnom roku (null = nema ga u narednih 60 dana)
   sledeci_slobodan?: string | null; // kad je traženi dan pun: prvi slobodan POSLE njega
 };
 
@@ -485,14 +487,13 @@ export function proveriDatum(datum: unknown, p: PravilaDatuma): ProveraDatuma {
   const najraniji_moguci = prviSlobodan(najranijiPoRoku, p);
   if (!jeDatum(datum)) return { ok: false, razlog: "neispravan", najraniji_moguci };
   if (datum < p.danas) return { ok: false, razlog: "prosao", najraniji_moguci };
-  if (datum < najranijiPoRoku) return { ok: false, razlog: "prerano", najraniji_moguci };
-  if (p.kapacitet_dnevno > 0) {
-    const zauzeto = p.zauzeto[datum] ?? 0;
-    if (zauzeto >= p.kapacitet_dnevno) {
-      return { ok: false, razlog: "pun", najraniji_moguci, sledeci_slobodan: prviSlobodan(dodajDane(datum, 1), p) };
-    }
-    if (zauzeto / p.kapacitet_dnevno >= 0.7) return { ok: true, razlog: "gusto", najraniji_moguci };
+  const zauzeto = p.kapacitet_dnevno > 0 ? p.zauzeto[datum] ?? 0 : 0;
+  // Pun dan je pun i za zahtev sa kraćim rokom.
+  if (p.kapacitet_dnevno > 0 && zauzeto >= p.kapacitet_dnevno) {
+    return { ok: false, razlog: "pun", najraniji_moguci, sledeci_slobodan: prviSlobodan(dodajDane(datum, 1), p) };
   }
+  if (datum < najranijiPoRoku) return { ok: true, razlog: "kratak_rok", najraniji_moguci };
+  if (p.kapacitet_dnevno > 0 && zauzeto / p.kapacitet_dnevno >= 0.7) return { ok: true, razlog: "gusto", najraniji_moguci };
   return { ok: true, najraniji_moguci };
 }
 
@@ -598,9 +599,14 @@ export function spojiPrikupljeno(staro: PrikupljenaPolja, novo: DeloviPrikupljen
 export type Nedostatak = { polje: string; razlog: string };
 
 export type ProveraPrikupljenog = {
-  prikupljeno: PrikupljenaPolja; // dovedeno u red: nazivi iz kataloga, grad iz spiska, telefon u +381 obliku
+  prikupljeno: PrikupljenaPolja; // dovedeno u red: nazivi iz kataloga, grad iz spiska (ako je na njemu), telefon u +381 obliku
   fali: Nedostatak[]; // dok ovo nije prazno, nacrt ne može na potvrdu
   upozorenja: string[]; // ne blokira slanje, ali model treba da zna
+  // Ono što nije po redovnim pravilima, ali se ne odbija: ide vlasnici kao
+  // zahtev uz nacrt (kraći rok, mesto dostave van spiska). Rečenice za vlasnicu.
+  za_odluku: string[];
+  kratak_rok: boolean;
+  grad_na_spisku: boolean | null; // null = nije dostava ili grad još nije unet
   okvirna_cena: number | null; // zbir proizvoda u RSD, bez dostave
   besplatna_dostava: boolean;
   datum: ProveraDatuma | null; // null = datum još nije unet
@@ -620,6 +626,8 @@ function kol(n: number, j: Jedinica): string {
 export function proveriPrikupljeno(ulaz: PrikupljenaPolja, pravila: PravilaPorudzbine): ProveraPrikupljenog {
   const fali: Nedostatak[] = [];
   const upozorenja: string[] = [];
+  const za_odluku: string[] = [];
+  let grad_na_spisku: boolean | null = null;
   const p: PrikupljenaPolja = { ...ulaz, stavke: [] };
 
   // Proizvodi: moraju postojati u katalogu, količina bar minimalna.
@@ -663,10 +671,15 @@ export function proveriPrikupljeno(ulaz: PrikupljenaPolja, pravila: PravilaPorud
       const poruke: Record<string, string> = {
         neispravan: "Datum nije ispravan (treba YYYY-MM-DD).",
         prosao: "Taj datum je prošao.",
-        prerano: `Prerano je: porudžbina mora bar ${pravila.min_dana_unapred} dana unapred.`,
         pun: "Taj dan je popunjen.",
       };
       fali.push({ polje: "datum_isporuke", razlog: `${poruke[datum.razlog ?? "neispravan"]}${predlog ? ` Najraniji mogući datum: ${predlog}.` : ""}` });
+    } else if (datum.razlog === "kratak_rok") {
+      const redovan = datum.najraniji_moguci ? ` Najraniji datum po redovnom roku: ${datum.najraniji_moguci}.` : "";
+      upozorenja.push(
+        `Rok je kraći od redovnog (najmanje ${pravila.min_dana_unapred} dana unapred): za ovaj datum porudžbina ide kao ZAHTEV, a da li može odlučuje vlasnica. Kupcu to reci jasno i ništa ne obećavaj.${redovan}`
+      );
+      za_odluku.push(`Kraći rok: traženo za ${datumZaKupca(ulaz.datum_isporuke)}, a redovno je najmanje ${pravila.min_dana_unapred} dana unapred.`);
     }
   }
 
@@ -678,10 +691,19 @@ export function proveriPrikupljeno(ulaz: PrikupljenaPolja, pravila: PravilaPorud
       fali.push({ polje: "grad", razlog: "Nedostaje grad za dostavu." });
     } else {
       const grad = nadjiGrad(pravila.gradovi_dostave, ulaz.grad);
-      if (grad) p.grad = grad;
-      else {
-        const gde = pravila.gradovi_dostave.length ? `Dostava je moguća samo u: ${pravila.gradovi_dostave.join(", ")}.` : "Dostava trenutno nije moguća.";
-        fali.push({ polje: "grad", razlog: `U „${ulaz.grad}“ se ne dostavlja. ${gde} Ponudi lično preuzimanje.` });
+      if (grad) {
+        p.grad = grad;
+        grad_na_spisku = true;
+      } else if (pravila.gradovi_dostave.length === 0) {
+        // Biznis bez dostave: ovo jeste odbijanje.
+        fali.push({ polje: "grad", razlog: "Dostava trenutno nije moguća. Ponudi lično preuzimanje." });
+      } else {
+        // Mesto van spiska se ne odbija (može biti usput): odlučuje vlasnica.
+        grad_na_spisku = false;
+        upozorenja.push(
+          `„${ulaz.grad}“ nije na spisku mesta dostave (${pravila.gradovi_dostave.join(", ")}): dostava tamo ide kao ZAHTEV, a da li može odlučuje vlasnica. Kupcu to reci jasno, ništa ne obećavaj i pomeni lično preuzimanje kao sigurnu mogućnost.`
+        );
+        za_odluku.push(`Dostava u mesto van spiska: ${ulaz.grad}.`);
       }
     }
     if (!ulaz.adresa) fali.push({ polje: "adresa", razlog: "Nedostaje adresa za dostavu." });
@@ -708,12 +730,17 @@ export function proveriPrikupljeno(ulaz: PrikupljenaPolja, pravila: PravilaPorud
   const besplatna_dostava =
     ulaz.nacin !== "preuzimanje" && pravila.besplatna_dostava_od > 0 && okvirna_cena != null && okvirna_cena >= pravila.besplatna_dostava_od;
 
-  return { prikupljeno: p, fali, upozorenja, okvirna_cena, besplatna_dostava, datum };
+  return {
+    prikupljeno: p, fali, upozorenja, za_odluku, okvirna_cena, besplatna_dostava, datum,
+    kratak_rok: datum?.ok === true && datum.razlog === "kratak_rok",
+    grad_na_spisku,
+  };
 }
 
 // Prikupljeni (već provereni) podaci → nacrt u obliku OrderInput, da potvrda
 // u F3 ide pravo u postojeći saveOrder(). Cene su iz kataloga, ne od modela.
-export function nacrtIzPrikupljenog(p: PrikupljenaPolja, katalog: KatalogStavka[], danas: string): NacrtPodaci {
+// `zaOdluku` (iz proveriPrikupljeno) su zahtevi o kojima odlučuje vlasnica.
+export function nacrtIzPrikupljenog(p: PrikupljenaPolja, katalog: KatalogStavka[], danas: string, zaOdluku: string[] = []): NacrtPodaci {
   const items = p.stavke.map((s) => {
     const nadjeno = nadjiProizvod(katalog, s.naziv, s.kategorija);
     const cena = nadjeno.vrsta === "nadjen" ? nadjeno.stavka.cena_po_kg : null;
@@ -744,5 +771,6 @@ export function nacrtIzPrikupljenog(p: PrikupljenaPolja, katalog: KatalogStavka[
     status: "primljena",
     items,
     ...(p.prilozi?.length ? { prilozi: p.prilozi } : {}),
+    ...(zaOdluku.length ? { za_odluku: zaOdluku } : {}),
   };
 }

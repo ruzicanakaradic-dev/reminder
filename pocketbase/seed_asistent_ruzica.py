@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Postavlja Ružicina podešavanja AI asistenta (kolekcija `asistent_podesavanja`):
-katalog iz tabele proizvoda, pravila porudžbine, šablone poruka i budžet.
+katalog iz zvaničnog cenovnika, pravila porudžbine, šablone poruka i budžet.
 Asistent ostaje ISKLJUČEN — uključuje se ručno, kad sve bude provereno.
 
 Preduslov: uvezena šema sa novim kolekcijama (pocketbase/pb_schema.json,
@@ -25,38 +25,44 @@ import os
 import sys
 
 # ── Katalog ─────────────────────────────────────────────────────────
-# Izvor: rdk_proizvodi.xlsx, tab „Proizvodi" (stanje 7. dec 2026), svi redovi
-# sa Aktivan = DA. Kolone: kategorija, naziv, cena, najmanja porudžbina, jedinica.
+# Izvor: ZVANIČNI cenovnik — Google tabela koju uživo čita javna porudžbenica
+# (rdk-porudzbenica, `SHEET_ID` u `rdk-porudzbenica-v3.html`), tab „Proizvodi",
+# svi redovi sa Aktivan = DA. Stanje: 7. dec 2026. Kolone: kategorija, naziv,
+# cena, najmanja porudžbina, jedinica.
 #
-# OTVORENO (potvrditi sa Ružicom pre uključivanja asistenta — spec F0):
-#  • Sitni kolači i Minjoni: tabela kaže minimum 3 kg, a odluka iz maja je 2 kg.
-#    Ovde je vrednost iz tabele; menja se u aplikaciji (Asistent → Katalog).
-#  • Premium monoporcije: u tabeli je cena 3000 u koloni „RSD/kg", a prodaju se
-#    na kutiju. Ovde je upisano kao 3000 RSD po kutiji — proveriti da li je to
-#    tačna cena kutije od 6, odnosno 12 komada.
+# NE koristiti `rdk_proizvodi.xlsx` (rdk-promo): to je stariji izvoz sa nižim
+# cenama i minimumom 3 kg za sitne kolače — prvi seed je greškom rađen iz njega.
+# Kad Ružica promeni tabelu, katalog se menja u aplikaciji (Asistent → Katalog);
+# ovaj spisak je samo početno stanje.
+#
+# Premium monoporcije se prodaju na kutiju: cena je po kutiji (ista za 6 i 12
+# komada u tabeli) — potvrditi sa Ružicom pre uključivanja asistenta.
 KATALOG = [
     # kategorija,            naziv,                                  cena, min, jedinica
-    ("Klasične torte",       "Reforma",                              2200, 2, "kg"),
-    ("Klasične torte",       "Crni Egipat",                          2200, 2, "kg"),
-    ("Klasične torte",       "Porodična čokoladna torta",            2200, 2, "kg"),
-    ("Klasične torte",       "Moskva šnit",                          2200, 2, "kg"),
-    ("Klasične torte",       "Rafaelo",                              2200, 2, "kg"),
-    ("Klasične torte",       "Esterhazi",                            2200, 2, "kg"),
-    ("Klasične torte",       "Matilda torta",                        2200, 2, "kg"),
-    ("Premium torte",        "Ferrero Rocher",                       2500, 2, "kg"),
-    ("Premium torte",        "Doboš torta",                          2500, 2, "kg"),
-    ("Premium torte",        "Pistać Malina",                        2500, 2, "kg"),
-    ("Raw torte",            "Lešnik Borovnica",                     3000, 2, "kg"),
-    ("Raw torte",            "Pistać Malina",                        3000, 2, "kg"),
-    ("Raw torte",            "Čoko Oranž",                           3000, 2, "kg"),
-    ("Raw torte",            "Mango Raw Cake",                       3000, 2, "kg"),
-    ("Sitni kolači",         "Classic Box (1kg — 30 kom.)",          2200, 3, "kg"),
-    ("Sitni kolači",         "Celebration Box (2kg — 60 kom.)",      2200, 3, "kg"),
-    ("Sitni kolači",         "Party Pack (3kg+)",                    2200, 3, "kg"),
-    ("Minjoni",              "Miks minjoni (Classic)",               2200, 3, "kg"),
-    ("Minjoni",              "Čokoladni minjoni",                    2200, 3, "kg"),
-    ("Premium monoporcije",  "Box 6 komada (miks premium ukusa)",    3000, 1, "box"),
-    ("Premium monoporcije",  "Box 12 komada",                        3000, 1, "box"),
+    ("Klasične torte",       "Reforma",                              2500, 2, "kg"),
+    ("Klasične torte",       "Crni Egipat",                          2500, 2, "kg"),
+    ("Klasične torte",       "Porodična čokoladna torta (plazma)",   2500, 2, "kg"),
+    ("Klasične torte",       "Nugat malina",                         2500, 2, "kg"),
+    ("Klasične torte",       "Moskva šnit",                          2500, 2, "kg"),
+    ("Klasične torte",       "Rafaelo",                              2500, 2, "kg"),
+    ("Klasične torte",       "Esterhazi",                            2500, 2, "kg"),
+    ("Klasične torte",       "Čoko Oranž",                           2500, 2, "kg"),
+    ("Klasične torte",       "Matilda torta",                        2500, 2, "kg"),
+    ("Klasične torte",       "Snickers",                             2500, 2, "kg"),
+    ("Premium torte",        "Ferrero Rocher",                       2800, 2, "kg"),
+    ("Premium torte",        "Doboš torta",                          2800, 2, "kg"),
+    ("Premium torte",        "Pistać Malina",                        2800, 2, "kg"),
+    ("Raw torte",            "Lešnik Borovnica",                     3500, 2, "kg"),
+    ("Raw torte",            "Pistać Malina",                        3500, 2, "kg"),
+    ("Raw torte",            "Badem Malina",                         3500, 2, "kg"),
+    ("Raw torte",            "Limun (classic raw)",                  3500, 2, "kg"),
+    ("Sitni kolači",         "Classic Box (1kg — 30 kom.)",          2500, 2, "kg"),
+    ("Sitni kolači",         "Celebration Box (2kg — 60 kom.)",      2500, 2, "kg"),
+    ("Sitni kolači",         "Party Pack (3kg+)",                    2500, 2, "kg"),
+    ("Minjoni",              "Miks minjoni (Classic)",               2500, 2, "kg"),
+    ("Minjoni",              "Domaći čokoladni minjoni",             2500, 2, "kg"),
+    ("Premium monoporcije",  "Box 6 komada (miks premium ukusa)",    3500, 1, "box"),
+    ("Premium monoporcije",  "Box 12 komada",                        3500, 1, "box"),
 ]
 
 # ── Pravila ─────────────────────────────────────────────────────────
@@ -65,13 +71,16 @@ PODESAVANJA = {
     "rezim_rada": "van_radnog_vremena",   # prvih 7 dana po puštanju (spec F5)
     "radno_od": "08:00",
     "radno_do": "20:00",
-    "min_dana_unapred": 2,                # pravilo 48h
+    "min_dana_unapred": 5,                # redovan rok; kraći rok ide Ružici kao zahtev (odluka 7. dec 2026)
     "kapacitet_dnevno": 0,                # 0 = ne proverava se; Ružica upisuje svoj broj
-    "gradovi_dostave": ["Beograd", "Novi Sad"],  # primer iz spec-a — potvrditi sa Ružicom
+    # Odluka 7. dec 2026: Beograd, Inđija, Novi Sad i mesta između. Mesto van
+    # spiska asistent ne odbija — šalje ga Ružici kao zahtev.
+    "gradovi_dostave": ["Beograd", "Inđija", "Novi Sad"],
     # Ime vlasnice stoji ovde (ne u kodu): opšta pravila asistenta su ista za sve korisnice.
     "dodatna_pravila": (
         "Vlasnica se zove Ružica. Kupcima je pominji po imenu "
-        "(npr. „Ružica će vam potvrditi porudžbinu“)."
+        "(npr. „Ružica će vam potvrditi porudžbinu“). "
+        "Dostavljamo u Beograd, Inđiju i Novi Sad, i u mesta između tih gradova."
     ),
     "poruka_potvrde": (
         "Poštovani {ime}, Vaša porudžbina ({proizvod}) za {datum} je potvrđena. "

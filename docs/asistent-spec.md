@@ -505,5 +505,44 @@ Razlike i praznine koje treba imati u vidu:
   i drugačije ID-jeve polja nego fajl u repou, pa bi ceo uvoz oslabio pravila i pomešao kolone.
 - Posle toga je `build_schema.py` usklađen sa produkcijom: ID-jevi polja su zaključani (`ID_POLJA`), a
   pravila svih kolekcija, i asistentovih, traže `blokiran = false`. Na produkciji ta pravila za
-  kolekcije asistenta treba još primeniti: `python3 pocketbase/postavi_pravila.py` (pregled), pa `--primeni`.
+  kolekcije asistenta su uneta ručno kroz admin panel istog dana (provereno: pravila, polja i indeksi
+  svih deset kolekcija jednaki su `pb_schema.json`).
 - Rečenica iz dodatka F1 da nova polja u `build_schema.py` idu samo na kraj više ne važi.
+
+## Dodatak: seed za Ružicu i izvor cena (7. dec 2026)
+
+- Ružicin red u `asistent_podesavanja` je upisan na produkciju (kroz admin panel, sadržaj isti kao
+  `seed_asistent_ruzica.py`). Asistent je **isključen**.
+- **Zvanični cenovnik je Google tabela koju čita javna porudžbenica** (`rdk-porudzbenica`, tabovi
+  „Kategorije“ i „Proizvodi“), ne `rdk_proizvodi.xlsx` iz §5/F1. Prvi seed je rađen iz xlsx-a i imao je
+  niže cene (2200/2500/3000 umesto 2500/2800/3500), minimum 3 kg za sitne kolače i minjone (zvanično
+  2 kg) i stariji spisak proizvoda. Skripta i red na produkciji su ispravljeni prema tabeli (24 proizvoda).
+- Time je zatvoreno pitanje iz F0 „minimum 3 kg ili 2 kg“: važi 2 kg.
+- **Tri odluke (Igor, 7. dec 2026)** — upisane u skriptu i u red na produkciji:
+  - **Mesta dostave:** Beograd, Inđija, Novi Sad i sve između tih gradova. Na spisku su tri grada, a
+    „i mesta između“ stoji u `dodatna_pravila`. Mesto koje nije na spisku ide kao zahtev (vidi dole).
+  - **Rok:** redovno najmanje 5 dana unapred (`min_dana_unapred = 5`). Kraći rok se ne odbija: ide
+    vlasnici kao zahtev, a ona odlučuje da li može da ga uklopi.
+  - **Besplatna dostava:** od 15.000 RSD. To je već `app_settings.besplatna_dostava_od`, pa u kodu
+    nije bilo izmene.
+- Javna porudžbenica (drugi projekat) još kaže besplatna dostava od 10.000 RSD i „Rok: 48–72h“ u
+  zaglavlju. Nije menjano ovde; treba je uskladiti da kupac ne vidi dva različita podatka.
+
+### Zahtev za vlasnicu (izmena §3 validacije)
+
+Ranije su „datum pre redovnog roka“ i „grad van spiska“ bili tvrdo odbijanje. Sada su **zahtev**:
+nacrt sme da se pošalje, server ga obeleži, a model kupcu kaže da odlučuje vlasnica i ništa ne obećava.
+Važi za sve korisnice (nije zakucano za Ružicu).
+
+- `proveriDatum`: `ok: true, razlog: "kratak_rok"` (razlog `"prerano"` više ne postoji).
+- `proveriPrikupljeno` vraća `za_odluku: string[]` (tekst za vlasnicu), `kratak_rok`, `grad_na_spisku`.
+- `proveri_datum` (alat) za takav datum vraća `zahtev: true` i `najraniji_redovan`.
+- `posalji_na_potvrdu` upisuje `za_odluku` u `nacrti_porudzbina.podaci`.
+- I dalje se tvrdo odbija: neispravan ili prošao datum, **pun dan** (i kad je rok kratak), dostava kad
+  je spisak mesta prazan (nudi se lično preuzimanje).
+- Ime mesta van spiska ne ulazi u sistemski prompt (slobodan tekst kupca); u bloku DANAS stoji samo
+  „van spiska: zahtev, odlučuje vlasnica“.
+- **Obaveza za F3:** ekran nacrta mora jasno da prikaže `za_odluku` pre potvrde, a potvrda mora da
+  izbaci `za_odluku` (kao i `prilozi`/`test`) pre poziva `saveOrder`.
+- Opis `proveri_datum` u §3 i scenariji 3 („za sutra“) i 5 (grad van spiska) u §7 čitaju se uz ovu
+  izmenu: eval sada očekuje zahtev, ne odbijanje (`scripts/asistent-eval.ts`).

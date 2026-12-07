@@ -29,7 +29,8 @@ export const ALATI: Anthropic.Tool[] = [
     description:
       "Proverava da li porudžbina može za traženi datum (rok unapred i popunjenost dana). " +
       "Pozovi čim kupac pomene datum ili dan, pre nego što išta obećaš. " +
-      "Vraća ok, razlog ako ne može (prerano, prosao, pun) i najraniji mogući datum.",
+      "Vraća ok; ako ne može, razlog (prosao, pun) i najraniji mogući datum. " +
+      "Ako je rok kraći od redovnog, vraća zahtev=true: porudžbina može samo kao zahtev koji odobrava vlasnica.",
     input_schema: {
       type: "object",
       properties: {
@@ -43,7 +44,8 @@ export const ALATI: Anthropic.Tool[] = [
     description:
       "Čuva podatke o porudžbini koje je kupac rekao i proverava ih (katalog, najmanja količina, datum, grad, telefon). " +
       "Pozovi čim saznaš bilo koji podatak; pošalji SAMO polja koja je kupac upravo rekao ili promenio, sva odjednom. " +
-      "Vraća šta je sačuvano, šta još fali, upozorenja i okvirnu cenu. Cenu nikad ne računaj sam: koristi okvirna_cena odavde.",
+      "Vraća šta je sačuvano, šta još fali, upozorenja, zahteve o kojima odlučuje vlasnica i okvirnu cenu. " +
+      "Cenu nikad ne računaj sam: koristi okvirna_cena odavde.",
     input_schema: {
       type: "object",
       properties: {
@@ -141,6 +143,7 @@ export function zaModel(p: ProveraPrikupljenog, k: Pick<KontekstAlata, "podesava
     cena_napomena: p.okvirna_cena != null ? "RSD, zbir proizvoda bez dostave; konačnu cenu potvrđuje vlasnica" : null,
     spremno_za_potvrdu: p.fali.length === 0,
   };
+  if (p.za_odluku.length) rez.zahtevi_za_vlasnicu = p.za_odluku;
   if (p.besplatna_dostava) rez.dostava = "besplatna (porudžbina je iznad praga)";
   if (p.prikupljeno.nacin === "preuzimanje" && k.podesavanja.licno_preuzimanje_adresa) {
     rez.adresa_preuzimanja = k.podesavanja.licno_preuzimanje_adresa;
@@ -158,7 +161,6 @@ async function proveriDatumAlat(ulaz: Record<string, unknown>, k: KontekstAlata)
     const poruke: Record<string, string> = {
       neispravan: "Datum nije u obliku YYYY-MM-DD. Uzmi ga iz kalendara u delu DANAS i pozovi ponovo.",
       prosao: "Taj datum je prošao.",
-      prerano: `Prerano je: porudžbina mora najmanje ${p.min_dana_unapred} dana unapred.`,
       pun: "Taj dan je popunjen.",
     };
     return {
@@ -169,6 +171,21 @@ async function proveriDatumAlat(ulaz: Record<string, unknown>, k: KontekstAlata)
         poruka: poruke[r.razlog ?? "neispravan"],
         najraniji_moguci: saDanom(r.najraniji_moguci),
         ...(r.sledeci_slobodan !== undefined ? { sledeci_slobodan: saDanom(r.sledeci_slobodan) } : {}),
+      },
+    };
+  }
+  if (r.razlog === "kratak_rok") {
+    return {
+      greska: false,
+      rezultat: {
+        ok: true,
+        zahtev: true,
+        datum: saDanom(datum),
+        stanje: "kraći rok od redovnog",
+        poruka:
+          `Redovno se poručuje najmanje ${p.min_dana_unapred} dana unapred. Za ovaj datum porudžbina može samo kao ZAHTEV: ` +
+          "vlasnica odlučuje da li može da je uklopi. Kupcu to reci jasno, ništa ne obećavaj i pomeni najraniji datum po redovnom roku.",
+        najraniji_redovan: saDanom(r.najraniji_moguci),
       },
     };
   }
@@ -216,7 +233,7 @@ async function posaljiNaPotvrduAlat(k: KontekstAlata): Promise<RezultatAlata> {
       rezultat: { ok: false, poruka: "Nacrt nije poslat: još nešto fali ili nije u redu.", fali: provera.fali.map((f) => `${f.polje}: ${f.razlog}`) },
     };
   }
-  const podaci = nacrtIzPrikupljenog(provera.prikupljeno, k.podesavanja.katalog, danasBeograd(k.sada));
+  const podaci = nacrtIzPrikupljenog(provera.prikupljeno, k.podesavanja.katalog, danasBeograd(k.sada), provera.za_odluku);
   const nacrt = await napraviNacrt(k.userId, k.razgovor.id, k.test ? { ...podaci, test: true } : podaci, provera.okvirna_cena);
   k.nacrtPoslat = true;
   k.nacrtId = nacrt.id;
@@ -226,7 +243,11 @@ async function posaljiNaPotvrduAlat(k: KontekstAlata): Promise<RezultatAlata> {
     rezultat: {
       ok: true,
       rok_potvrde,
-      poruka: "Nacrt je poslat vlasnici. Porudžbina JOŠ NIJE potvrđena: kupcu reci da je poslata na potvrdu i kada može da očekuje odgovor.",
+      poruka:
+        "Nacrt je poslat vlasnici. Porudžbina JOŠ NIJE potvrđena: kupcu reci da je poslata na potvrdu i kada može da očekuje odgovor." +
+        (provera.za_odluku.length
+          ? " U nacrtu su i zahtevi o kojima odlučuje vlasnica (kraći rok ili mesto dostave): kupcu reci da odgovor na to nije unapred siguran."
+          : ""),
     },
   };
 }
