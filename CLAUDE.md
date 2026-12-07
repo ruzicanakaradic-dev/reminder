@@ -29,8 +29,16 @@ Aplikacija za vođenje porudžbina domaćih kolača: porudžbine, kupci, kalenda
 
 ## Šema baze
 - `pocketbase/pb_schema.json` — uvoz: PocketBase admin → Settings → Import collections, **Merge uključen**
-  (bez Merge-a briše `users` i `_superusers`!).
+  (bez Merge-a briše `users` i `_superusers`!). Pre potvrde pročitaj „Detected changes“: sme da
+  stoji samo ono što si menjao. Pravila koriste `@request.auth.blokiran`, pa na praznoj bazi prvo
+  ide `setup_saas_polja.py`.
 - Generiše se iz `pocketbase/build_schema.py` (`python3 pocketbase/build_schema.py`) — menjaj skriptu, ne JSON.
+- **ID-jevi polja su zaključani** (`ID_POLJA` u `build_schema.py`, isti kao na produkciji, usklađeno
+  7. dec 2026). PocketBase pri uvozu prepoznaje polje po ID-ju, ne po imenu: pogrešan ID = pomešane
+  ili obrisane kolone. Novo polje dobija stabilan ID sam; kod PREIMENOVANJA upiši novo ime sa starim
+  ID-jem u `ID_POLJA`.
+- Samo izmena pravila: `pocketbase/postavi_pravila.py` (pregled, pa `--primeni`) — bez uvoza i bez diranja polja.
+- Pravila: blokiran nalog (`users.blokiran`) nema pristup ni direktno preko PocketBase API-ja (`ACTIVE`).
 - Kolekcije: `customers`, `orders`, `order_items`, `push_subscriptions`, `app_settings` (jedan red po korisnici).
   Svaka ima obavezno `user` (relacija na `users`, cascade delete). Redni brojevi su po korisnici.
 - `supabase/` — stara šema (istorija + izvor za prenos Ružičinih podataka).
@@ -92,8 +100,7 @@ Asistent odgovara kupcima u Instagram DM-u i pravi NACRT porudžbine; potvrđuje
 Radi se po fazama F1–F5 iz spec-a. Urađeno: **F1 (šema + podešavanja)**, **F2 (mozak + test chat + eval)**.
 Odstupanja od spec-a su u dodacima na kraju spec-a („odluke iz F1/F2“) — pročitaj ih pre sledeće faze.
 - Kolekcije: `asistent_podesavanja` (jedan red po korisnici), `ig_veze` (samo superuser),
-  `razgovori`, `poruke`, `nacrti_porudzbina`. U `build_schema.py` su NA KRAJU — nova polja
-  dodavati samo tamo (brojač `_fid` inače pomera ID-jeve postojećih polja).
+  `razgovori`, `poruke`, `nacrti_porudzbina`. Na produkciju su uvezene 7. dec 2026.
 - **Dozvola:** red u `asistent_podesavanja` pravi samo superuser (seed/admin). Ko ima red, sme da
   troši model; ostali vide obaveštenje na `/asistent`, a `/api/asistent/test` im vraća 403.
 - `src/lib/asistent/`:

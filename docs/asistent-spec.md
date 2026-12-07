@@ -496,3 +496,14 @@ Razlike i praznine koje treba imati u vidu:
 **Otvoreno za Ružicu**
 
 - Smernica „oko 1 kg torte na 8–10 osoba“ u promptu (scenario 18) — potvrditi ili ispraviti.
+
+## Dodatak: uvoz šeme na produkciju (7. dec 2026)
+
+- Produkcija je PocketBase v0.40.6 (ista verzija na kojoj su F1 i F2 provereni lokalno).
+- Na produkciju je uvezeno **samo pet kolekcija asistenta** (Merge uključen), ne ceo `pb_schema.json`.
+  Razlog: pet starih kolekcija je na produkciji imalo stroža pravila (`@request.auth.blokiran = false`)
+  i drugačije ID-jeve polja nego fajl u repou, pa bi ceo uvoz oslabio pravila i pomešao kolone.
+- Posle toga je `build_schema.py` usklađen sa produkcijom: ID-jevi polja su zaključani (`ID_POLJA`), a
+  pravila svih kolekcija, i asistentovih, traže `blokiran = false`. Na produkciji ta pravila za
+  kolekcije asistenta treba još primeniti: `python3 pocketbase/postavi_pravila.py` (pregled), pa `--primeni`.
+- Rečenica iz dodatka F1 da nova polja u `build_schema.py` idu samo na kraj više ne važi.
