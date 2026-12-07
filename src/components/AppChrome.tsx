@@ -142,13 +142,16 @@ export function AppChrome({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* ── Floating "+" (mobile) ── */}
-      <Link
-        href="/porudzbine/nova"
-        className="min-[861px]:hidden fixed bottom-24 right-5 z-40 grid place-items-center w-14 h-14 rounded-full btn-primary shadow-lg pulse-ring"
-        aria-label="Nova porudžbina"
-      >
-        <Plus size={26} />
-      </Link>
+      {/* Na ekranima asistenta ga nema: prekrivao bi chat i zapisane podatke. */}
+      {!pathname.startsWith("/asistent") && (
+        <Link
+          href="/porudzbine/nova"
+          className="min-[861px]:hidden fixed bottom-24 right-5 z-40 grid place-items-center w-14 h-14 rounded-full btn-primary shadow-lg pulse-ring"
+          aria-label="Nova porudžbina"
+        >
+          <Plus size={26} />
+        </Link>
+      )}
 
       {/* ── Bottom nav (mobile) ── */}
       <nav className="min-[861px]:hidden fixed bottom-0 inset-x-0 z-30 flex border-t-2 border-[var(--divider)] bg-[var(--bg)] pb-[env(safe-area-inset-bottom)]">
