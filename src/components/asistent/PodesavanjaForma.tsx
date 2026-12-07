@@ -423,7 +423,9 @@ export function PodesavanjaForma({ pocetno, potroseno }: { pocetno: AsistentPode
           <div>
             <label className="label" htmlFor="min_dana">Najmanje dana unapred</label>
             <input id="min_dana" className="input" inputMode="numeric" value={f.min_dana} onChange={(e) => izmeni({ min_dana: e.target.value })} />
-            <p className="text-xs text-muted mt-1">2 znači da porudžbina mora da stigne bar dva dana pre isporuke.</p>
+            <p className="text-xs text-muted mt-1">
+              Redovan rok. Kraći rok asistent ne odbija: šalje ti ga kao zahtev uz nacrt, a ti odlučuješ.
+            </p>
           </div>
           <div>
             <label className="label" htmlFor="kapacitet">Najviše porudžbina po danu</label>
@@ -434,6 +436,9 @@ export function PodesavanjaForma({ pocetno, potroseno }: { pocetno: AsistentPode
 
         <div className="space-y-2">
           <div className="label">Gradovi u koje dostavljaš</div>
+          <p className="text-xs text-muted">
+            Za mesto koje nije na spisku asistent ne obećava dostavu: šalje ti zahtev uz nacrt, a ti odlučuješ.
+          </p>
           {f.gradovi.length > 0 ? (
             <div className="flex flex-wrap gap-2">
               {f.gradovi.map((g) => (

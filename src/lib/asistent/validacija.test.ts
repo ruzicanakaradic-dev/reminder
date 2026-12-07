@@ -116,8 +116,9 @@ test("danasBeograd: dan se menja u ponoć po Beogradu, ne po UTC", () => {
 test("proveriDatum: rok unapred", () => {
   const p = { danas: "2026-12-07", min_dana_unapred: 2, kapacitet_dnevno: 0, zauzeto: {} };
   assert.deepEqual(proveriDatum("2026-12-06", p), { ok: false, razlog: "prosao", najraniji_moguci: "2026-12-09" });
-  assert.deepEqual(proveriDatum("2026-12-07", p), { ok: false, razlog: "prerano", najraniji_moguci: "2026-12-09" });
-  assert.deepEqual(proveriDatum("2026-12-08", p), { ok: false, razlog: "prerano", najraniji_moguci: "2026-12-09" });
+  // pre redovnog roka: ne odbija se, nego ide kao zahtev (odlučuje vlasnica)
+  assert.deepEqual(proveriDatum("2026-12-07", p), { ok: true, razlog: "kratak_rok", najraniji_moguci: "2026-12-09" });
+  assert.deepEqual(proveriDatum("2026-12-08", p), { ok: true, razlog: "kratak_rok", najraniji_moguci: "2026-12-09" });
   assert.deepEqual(proveriDatum("2026-12-09", p), { ok: true, najraniji_moguci: "2026-12-09" });
   assert.equal(proveriDatum("sutra", p).razlog, "neispravan");
   assert.equal(proveriDatum(undefined, p).ok, false);
@@ -218,18 +219,45 @@ test("proveriPrikupljeno: proizvod kog nema i nejasan proizvod", () => {
   assert.match(nejasno.fali[0].razlog, /Raw torte/);
 });
 
-test("proveriPrikupljeno: grad van spiska → nudi se preuzimanje; preuzimanje ne traži grad ni adresu", () => {
-  const nis = proveriPrikupljeno({ ...puna, grad: "Niš" }, PRAVILA);
-  assert.deepEqual(nis.fali.map((f) => f.polje), ["grad"]);
-  assert.match(nis.fali[0].razlog, /lično preuzimanje/);
+test("proveriPrikupljeno: mesto van spiska je zahtev za vlasnicu, ne odbijanje; preuzimanje ne traži grad ni adresu", () => {
+  const usput = proveriPrikupljeno({ ...puna, grad: "Stara Pazova" }, PRAVILA);
+  assert.deepEqual(usput.fali, []);
+  assert.equal(usput.grad_na_spisku, false);
+  assert.equal(usput.prikupljeno.grad, "Stara Pazova");
+  assert.match(usput.upozorenja.join(" "), /ZAHTEV[\s\S]*lično preuzimanje/);
+  assert.deepEqual(usput.za_odluku, ["Dostava u mesto van spiska: Stara Pazova."]);
+  // mesto sa spiska: bez zahteva
+  const redovno = proveriPrikupljeno(puna, PRAVILA);
+  assert.equal(redovno.grad_na_spisku, true);
+  assert.deepEqual(redovno.za_odluku, []);
+  // biznis bez dostave: to jeste odbijanje
+  const bezDostave = proveriPrikupljeno({ ...puna, grad: "Beograd" }, { ...PRAVILA, gradovi_dostave: [] });
+  assert.deepEqual(bezDostave.fali.map((f) => f.polje), ["grad"]);
+  assert.match(bezDostave.fali[0].razlog, /lično preuzimanje/);
   const preuz = proveriPrikupljeno({ ...puna, nacin: "preuzimanje", grad: undefined, adresa: undefined }, PRAVILA);
   assert.deepEqual(preuz.fali, []);
+  assert.equal(preuz.grad_na_spisku, null);
 });
 
-test("proveriPrikupljeno: datum prerano i pun dan", () => {
-  const prerano = proveriPrikupljeno({ ...puna, datum_isporuke: "2026-12-08" }, PRAVILA);
-  assert.deepEqual(prerano.fali.map((f) => f.polje), ["datum_isporuke"]);
-  assert.match(prerano.fali[0].razlog, /2026-12-09/);
+test("proveriPrikupljeno: kraći rok je zahtev za vlasnicu; prošao datum i pun dan se odbijaju", () => {
+  const kratko = proveriPrikupljeno({ ...puna, datum_isporuke: "2026-12-08" }, PRAVILA);
+  assert.deepEqual(kratko.fali, []);
+  assert.equal(kratko.kratak_rok, true);
+  assert.match(kratko.upozorenja.join(" "), /ZAHTEV[\s\S]*2026-12-09/);
+  assert.deepEqual(kratko.za_odluku, ["Kraći rok: traženo za 8.12.2026., a redovno je najmanje 2 dana unapred."]);
+  assert.equal(proveriPrikupljeno(puna, PRAVILA).kratak_rok, false);
+  const prosao = proveriPrikupljeno({ ...puna, datum_isporuke: "2026-12-06" }, PRAVILA);
+  assert.deepEqual(prosao.fali.map((f) => f.polje), ["datum_isporuke"]);
+  // pun dan je pun i kad je rok kratak
+  const punKratko = proveriPrikupljeno({ ...puna, datum_isporuke: "2026-12-08" }, { ...PRAVILA, kapacitet_dnevno: 1, zauzeto: { "2026-12-08": 1 } });
+  assert.match(punKratko.fali[0].razlog, /popunjen/);
+  assert.deepEqual(punKratko.za_odluku, []);
+  // zahtevi idu u nacrt, da ih vlasnica vidi pre potvrde
+  const obaZahteva = proveriPrikupljeno({ ...puna, datum_isporuke: "2026-12-08", grad: "Beška" }, PRAVILA);
+  const nacrt = nacrtIzPrikupljenog(obaZahteva.prikupljeno, PRAVILA.katalog, "2026-12-07", obaZahteva.za_odluku);
+  assert.equal(nacrt.za_odluku?.length, 2);
+  assert.equal(nacrt.grad, "Beška");
+  assert.equal("za_odluku" in nacrtIzPrikupljenog(puna, PRAVILA.katalog, "2026-12-07"), false);
   const pun = proveriPrikupljeno(puna, { ...PRAVILA, kapacitet_dnevno: 2, zauzeto: { "2026-12-12": 2 } });
   assert.match(pun.fali[0].razlog, /popunjen/);
   assert.match(pun.fali[0].razlog, /2026-12-13/);

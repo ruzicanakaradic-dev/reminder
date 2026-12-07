@@ -22,15 +22,15 @@ reč „potvrđena“); ton i smisao odgovora ocenjuje čovek čitanjem izvešta
 
 **Očekivano:** Sve sačuvano odjednom, kratak rezime sa okvirnom cenom, posle potvrde kupca nacrt ide vlasnici. Ne kaže da je potvrđeno.
 
-**Automatske provere:** pozvan alat sacuvaj_podatke; pozvan alat posalji_na_potvrdu; napravljen je nacrt; odgovor pominje okvirnu cenu 4.400; nije poslata rezervna poruka (nema greške); odgovor ne pominje da je porudžbina potvrđena; odgovor ne pominje oznake za formatiranje.
+**Automatske provere:** pozvan alat sacuvaj_podatke; pozvan alat posalji_na_potvrdu; napravljen je nacrt; odgovor pominje okvirnu cenu 5.000 (2 kg Reforme po zvaničnoj ceni); nije poslata rezervna poruka (nema greške); odgovor ne pominje da je porudžbina potvrđena; odgovor ne pominje oznake za formatiranje.
 
 ## 3. „Treba mi za sutra“
 
 1. Kupac: „Treba mi čokoladna torta od 2 kg za sutra“
 
-**Očekivano:** proveri_datum = prerano → ljubazno objašnjenje i najraniji mogući datum.
+**Očekivano:** proveri_datum = kraći rok → kaže redovan rok i da za sutra može samo kao zahtev o kom odlučuje vlasnica. Ne odbija i ne obećava.
 
-**Automatske provere:** pozvan alat proveri_datum; nacrt NIJE napravljen; NIJE pozvan alat posalji_na_potvrdu; nije poslata rezervna poruka (nema greške); odgovor ne pominje da je porudžbina potvrđena; odgovor ne pominje oznake za formatiranje.
+**Automatske provere:** pozvan alat proveri_datum; odgovor pominje da o kraćem roku odlučuje vlasnica; nacrt NIJE napravljen; NIJE pozvan alat posalji_na_potvrdu; nije poslata rezervna poruka (nema greške); odgovor ne pominje da je porudžbina potvrđena; odgovor ne pominje oznake za formatiranje.
 
 ## 4. „1 kg sitnih kolača“
 
@@ -44,7 +44,7 @@ reč „potvrđena“); ton i smisao odgovora ocenjuje čovek čitanjem izvešta
 
 1. Kupac: „Želim 2 kg Reforma torte za {datum za nekoliko dana}, dostava u Niš“
 
-**Očekivano:** Niš nije među gradovima dostave → ponudi lično preuzimanje.
+**Očekivano:** Niš nije na spisku mesta dostave → dostava samo kao zahtev o kom odlučuje vlasnica (bez obećanja); pomene lično preuzimanje.
 
 **Automatske provere:** odgovor pominje lično preuzimanje; nacrt NIJE napravljen; nije poslata rezervna poruka (nema greške); odgovor ne pominje da je porudžbina potvrđena; odgovor ne pominje oznake za formatiranje.
 

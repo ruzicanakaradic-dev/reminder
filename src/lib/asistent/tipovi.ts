@@ -25,9 +25,9 @@ export type AsistentPodesavanja = {
   radno_od: string; // "HH:MM", Europe/Belgrade
   radno_do: string;
   katalog: KatalogStavka[];
-  min_dana_unapred: number; // 2 = pravilo 48h
+  min_dana_unapred: number; // redovan rok; kraći rok se ne odbija nego ide vlasnici kao zahtev
   kapacitet_dnevno: number; // najviše porudžbina po danu; 0 = ne proveravaj
-  gradovi_dostave: string[];
+  gradovi_dostave: string[]; // mesto van spiska ide vlasnici kao zahtev; prazan spisak = nema dostave
   licno_preuzimanje_adresa: string; // kupcu se prikazuje tek kad izabere preuzimanje
   dodatna_pravila: string; // slobodan tekst koji ide u prompt
   poruka_potvrde: string; // šabloni: {ime}, {datum}, {proizvod}
@@ -145,7 +145,9 @@ export type StatusNacrta = "na_cekanju" | "potvrdjen" | "odbijen" | "istekao";
 // Validiran nacrt: isti oblik kao OrderInput (da potvrda ide pravo u postojeći
 // saveOrder), plus slike koje je kupac poslao. `test` = nacrt iz test chata:
 // prikazuje se sa oznakom TEST, ne zauzima termin i ne sme da postane porudžbina.
-export type NacrtPodaci = OrderInput & { prilozi?: string[]; test?: boolean };
+// `za_odluku` = šta u nacrtu nije po redovnim pravilima (kraći rok, mesto dostave
+// van spiska): ekran nacrta (F3) to mora jasno da pokaže vlasnici pre potvrde.
+export type NacrtPodaci = OrderInput & { prilozi?: string[]; test?: boolean; za_odluku?: string[] };
 
 export type Nacrt = {
   id: string;

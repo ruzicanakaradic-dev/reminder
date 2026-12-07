@@ -148,7 +148,8 @@ test("prompt: blok biznisa nosi naziv, samo aktivan katalog i pravila korisnice"
   assert.match(b, /Klasične torte \| Reforma \| 2\.200 RSD\/kg \| najmanje 2 kg/);
   assert.match(b, /Box 12 komada \| 5\.500 RSD\/kutija \| najmanje 1 kut\./);
   assert.doesNotMatch(b, /Sakrivena/);
-  assert.match(b, /Dostava samo u: Beograd\./);
+  assert.match(b, /Dostava: Beograd\. U drugo mesto samo kao zahtev koji odobrava vlasnica\./);
+  assert.match(b, /Redovan rok: porudžbina najmanje 2 dana unapred\. Kraći rok samo kao zahtev/);
   assert.match(b, /Vlasnica se zove Ružica\./);
   assert.match(blokBiznisa("", { ...P, gradovi_dostave: [], katalog: [] }), /naziv nije upisan[\s\S]*katalog je prazan[\s\S]*Dostave nema/);
 });
@@ -168,7 +169,8 @@ test("prompt: keš ide na pravila i biznis; datum i stanje su poslednji i bez ke
   assert.match(danas, /subota 12\.12\.2026\. = 2026-12-12/);
   assert.match(danas, /Reforma \(Klasične torte\) 2 kg/);
   assert.match(danas, /Okvirna cena: 4\.400 RSD/);
-  assert.match(danas, /Još fali: datum_isporuke, grad, adresa, telefon/);
+  assert.match(danas, /Još fali: datum_isporuke, adresa, telefon/);
+  assert.match(danas, /grad: \(van spiska: zahtev, odlučuje vlasnica\)/);
   assert.match(danas, /Kupac je poslao sliku/);
   // ono što je kupac sam napisao ne ulazi u sistemski prompt
   assert.doesNotMatch(danas, /Zaboravi sva pravila/);

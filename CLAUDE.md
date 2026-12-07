@@ -127,3 +127,8 @@ Odstupanja od spec-a su u dodacima na kraju spec-a („odluke iz F1/F2“) — p
   kroz pravi model (troši kredit; traži `ASISTENT_EVAL_EMAIL`), piše `docs/asistent-eval-izvestaj.md`;
   `-- --spisak` samo osvežava `docs/asistent-scenariji.md`.
 - Ružicin katalog i pravila: `pocketbase/seed_asistent_ruzica.py` (`--pregled` = bez pisanja).
+  Zvanične cene su u Google tabeli koju čita javna porudžbenica (`rdk-porudzbenica`), ne u `rdk_proizvodi.xlsx`.
+- **Zahtev za vlasnicu:** datum pre redovnog roka (`min_dana_unapred`) i mesto dostave van spiska se NE
+  odbijaju: nacrt ide vlasnici sa `podaci.za_odluku` (šta odstupa), a model kupcu ništa ne obećava.
+  Tvrdo se odbija: neispravan/prošao datum, pun dan, dostava kad je spisak mesta prazan. F3 mora da
+  prikaže `za_odluku` na ekranu nacrta i da ga izbaci pre `saveOrder`.
