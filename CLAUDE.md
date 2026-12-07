@@ -86,3 +86,18 @@ po korisnici u `app_settings`, UI na stranici Podešavanja (`TransportSettings`)
 
 ## Statusi porudžbine
 `primljena` → `u_radu` → `zavrseno` → `isporuceno` (tip `Status` u `src/lib/types.ts`).
+
+## AI asistent (u izradi — `docs/asistent-spec.md`)
+Asistent odgovara kupcima u Instagram DM-u i pravi NACRT porudžbine; potvrđuje samo vlasnica.
+Radi se po fazama F1–F5 iz spec-a. Urađeno: **F1 (šema + podešavanja)**.
+- Kolekcije: `asistent_podesavanja` (jedan red po korisnici), `ig_veze` (samo superuser),
+  `razgovori`, `poruke`, `nacrti_porudzbina`. U `build_schema.py` su NA KRAJU — nova polja
+  dodavati samo tamo (brojač `_fid` inače pomera ID-jeve postojećih polja).
+- `src/lib/asistent/`: `tipovi.ts` (tipovi + podrazumevane vrednosti), `validacija.ts` (čista
+  pravila, bez baze), `podesavanja.ts` (čitanje/čuvanje sa tokenom korisnice, `pbUser()`),
+  `db.ts` (pozadinski upiti preko `pbAdmin()` — SVAKI kroz `zaKorisnicu()`, tj. `user = {:uid}`).
+- Brojač troška (`potroseno_usd`, `potroseno_mesec`) piše samo server: PB pravila odbijaju
+  create/update sa korisničkim tokenom ako zahtev sadrži ta polja.
+- Ekran `/asistent` (za sada samo Podešavanja). Ulaz je kartica na `/podesavanja`, vidljiva
+  samo korisnici koja ima svoj red u `asistent_podesavanja` (ostale ne vide nedovršenu funkciju).
+- Ružicin katalog i pravila: `pocketbase/seed_asistent_ruzica.py` (`--pregled` = bez pisanja).

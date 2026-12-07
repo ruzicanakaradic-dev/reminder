@@ -1,0 +1,158 @@
+// Tipovi AI asistenta (docs/asistent-spec.md §2). Modul je izomorfan —
+// koriste ga i server (db.ts, podesavanja.ts) i klijentske komponente.
+
+import type { OrderInput } from "@/lib/types";
+
+// ── Podešavanja (kolekcija asistent_podesavanja, jedan red po korisnici) ──
+
+export type Jedinica = "kg" | "box";
+
+// Stavka kataloga. `cena_po_kg` je cena po jedinici: RSD/kg, a za `box` RSD po kutiji.
+export type KatalogStavka = {
+  kategorija: string;
+  naziv: string;
+  cena_po_kg: number;
+  min_kolicina: number; // najmanja porudžbina, u jedinici stavke
+  jedinica: Jedinica;
+  aktivan: boolean; // false = sakriveno od asistenta (bez brisanja)
+};
+
+export type RezimRada = "uvek" | "van_radnog_vremena";
+
+export type AsistentPodesavanja = {
+  ukljucen: boolean; // glavni prekidač
+  rezim_rada: RezimRada;
+  radno_od: string; // "HH:MM", Europe/Belgrade
+  radno_do: string;
+  katalog: KatalogStavka[];
+  min_dana_unapred: number; // 2 = pravilo 48h
+  kapacitet_dnevno: number; // najviše porudžbina po danu; 0 = ne proveravaj
+  gradovi_dostave: string[];
+  licno_preuzimanje_adresa: string; // kupcu se prikazuje tek kad izabere preuzimanje
+  dodatna_pravila: string; // slobodan tekst koji ide u prompt
+  poruka_potvrde: string; // šabloni: {ime}, {datum}, {proizvod}
+  poruka_odbijanja: string;
+  mesecni_budzet_usd: number;
+  // Brojač troška — piše ga SAMO server (PB pravila odbijaju upis sa korisničkim tokenom).
+  potroseno_usd: number;
+  potroseno_mesec: string; // "YYYY-MM"; prazno = još ništa potrošeno
+};
+
+// Polja koja korisnica sme da menja iz aplikacije (sve osim brojača troška).
+export type AsistentPodesavanjaUnos = Omit<AsistentPodesavanja, "potroseno_usd" | "potroseno_mesec">;
+
+// Isto, ali onako kako stiže sa forme: vrednosti još nisu proverene (brojevi
+// su tekst iz polja, katalog su redovi forme). Čisti ih `ocistiPodesavanja()`.
+export type SirovUnosPodesavanja = Partial<Record<keyof AsistentPodesavanjaUnos, unknown>>;
+
+// Polazne vrednosti za korisnicu koja još nema svoj red. Asistent je isključen
+// dok ga sama ne uključi; katalog je prazan (svaki biznis unosi svoj).
+export const DEFAULT_ASISTENT_PODESAVANJA: AsistentPodesavanja = {
+  ukljucen: false,
+  rezim_rada: "van_radnog_vremena",
+  radno_od: "08:00",
+  radno_do: "20:00",
+  katalog: [],
+  min_dana_unapred: 2,
+  kapacitet_dnevno: 0,
+  gradovi_dostave: [],
+  licno_preuzimanje_adresa: "",
+  dodatna_pravila: "",
+  poruka_potvrde:
+    "Poštovani {ime}, Vaša porudžbina ({proizvod}) za {datum} je potvrđena. Hvala na poverenju 💜",
+  poruka_odbijanja:
+    "Poštovani {ime}, nažalost ne možemo da prihvatimo porudžbinu ({proizvod}) za {datum}. Javite nam ako Vam odgovara drugi termin 💜",
+  mesecni_budzet_usd: 30,
+  potroseno_usd: 0,
+  potroseno_mesec: "",
+};
+
+// ── Veza sa Instagramom (kolekcija ig_veze — samo superuser) ───────
+// Ono što UI sme da vidi; access_token nikad ne napušta server.
+export type IgVezaStatus = {
+  povezan: boolean;
+  ig_username: string | null;
+  token_istice: string | null; // ISO datum
+  webhook_aktivan: boolean;
+};
+
+// ── Razgovori i poruke ─────────────────────────────────────────────
+
+export type Kanal = "instagram" | "web_test";
+// bot = asistent odgovara · ruzica = vlasnica je preuzela · pauza = niko ne odgovara automatski
+export type RezimRazgovora = "bot" | "ruzica" | "pauza";
+
+// Podaci o porudžbini prikupljeni iz razgovora (razgovori.prikupljeno).
+export type PrikupljenaStavka = { naziv: string; kolicina: number; jedinica: Jedinica };
+
+export type PrikupljenaPolja = {
+  stavke: PrikupljenaStavka[];
+  datum_isporuke?: string; // YYYY-MM-DD
+  vreme_isporuke?: string;
+  nacin?: "dostava" | "preuzimanje";
+  grad?: string;
+  adresa?: string;
+  ime?: string;
+  telefon?: string;
+  natpis?: string;
+  napomena?: string;
+  alergije?: string;
+  prilozi?: string[]; // URL-ovi slika koje je kupac poslao
+};
+
+export const PRAZNA_PRIKUPLJENA_POLJA: PrikupljenaPolja = { stavke: [] };
+
+export type Razgovor = {
+  id: string;
+  kanal: Kanal;
+  spoljni_id: string; // IGSID kupca / id test sesije
+  kupac_ime: string | null;
+  kupac_username: string | null;
+  rezim: RezimRazgovora;
+  rezim_do: string | null; // ISO; null = trajno
+  prikupljeno: PrikupljenaPolja;
+  poslednja_kupac: string | null; // ISO
+  prozor_do: string | null; // ISO — do kada smemo da pišemo kupcu
+  izvor: string | null; // npr. "ad"
+  follow_up_poslat: boolean;
+  obrada_od: string | null; // ISO — brava obrade
+  created_at: string;
+  updated_at: string;
+};
+
+export type SmerPoruke = "kupac" | "bot" | "ruzica" | "sistem";
+
+export type Poruka = {
+  id: string;
+  razgovor_id: string;
+  smer: SmerPoruke;
+  tekst: string;
+  prilozi: string[];
+  mid: string | null; // Instagram message id
+  tokeni_ulaz: number;
+  tokeni_izlaz: number;
+  tokeni_kes: number;
+  trosak_usd: number;
+  greska: string | null;
+  created_at: string;
+};
+
+// ── Nacrti porudžbina ──────────────────────────────────────────────
+
+export type StatusNacrta = "na_cekanju" | "potvrdjen" | "odbijen" | "istekao";
+
+// Validiran nacrt: isti oblik kao OrderInput (da potvrda ide pravo u postojeći
+// saveOrder), plus slike koje je kupac poslao.
+export type NacrtPodaci = OrderInput & { prilozi?: string[] };
+
+export type Nacrt = {
+  id: string;
+  razgovor_id: string;
+  status: StatusNacrta;
+  podaci: NacrtPodaci | null; // null = zapis bez čitljivih podataka
+  okvirna_cena: number | null;
+  order_id: string | null; // popunjeno posle potvrde
+  razlog_odbijanja: string | null;
+  created_at: string;
+  updated_at: string;
+};

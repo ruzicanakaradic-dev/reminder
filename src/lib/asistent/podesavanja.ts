@@ -1,0 +1,74 @@
+import "server-only";
+import { ClientResponseError } from "pocketbase";
+import { pbUser } from "@/lib/pb/server";
+import {
+  DEFAULT_ASISTENT_PODESAVANJA,
+  type AsistentPodesavanja,
+  type SirovUnosPodesavanja,
+} from "@/lib/asistent/tipovi";
+import { ocistiPodesavanja, podesavanjaIzZapisa } from "@/lib/asistent/validacija";
+
+// Podešavanja asistenta PRIJAVLJENE korisnice (ekran /asistent).
+// Upiti idu sa njenim tokenom (pbUser), pa izolaciju garantuju PocketBase
+// pravila — kao i ostatak data sloja. Za pozadinski rad (webhook, cron) postoji
+// zaseban put preko superusera: src/lib/asistent/db.ts.
+
+const KOLEKCIJA = "asistent_podesavanja";
+
+type Rec = Record<string, unknown> & { id: string };
+
+export type UcitanaPodesavanja = {
+  podesavanja: AsistentPodesavanja;
+  postoji: boolean; // korisnica ima svoj red (inače su ovo podrazumevane vrednosti)
+  semaSpremna: boolean; // false = kolekcija još nije uvezena u PocketBase
+};
+
+// Kolekcija ne postoji (šema nije uvezena) → PocketBase vraća 404.
+function nemaKolekcije(e: unknown): boolean {
+  return e instanceof ClientResponseError && e.status === 404;
+}
+
+export async function ucitajAsistentPodesavanja(): Promise<UcitanaPodesavanja> {
+  const { pb } = await pbUser();
+  try {
+    const res = await pb.collection(KOLEKCIJA).getList(1, 1);
+    const r = res.items[0] as Rec | undefined;
+    if (!r) return { podesavanja: { ...DEFAULT_ASISTENT_PODESAVANJA }, postoji: false, semaSpremna: true };
+    return { podesavanja: podesavanjaIzZapisa(r), postoji: true, semaSpremna: true };
+  } catch (e) {
+    if (nemaKolekcije(e)) {
+      return { podesavanja: { ...DEFAULT_ASISTENT_PODESAVANJA }, postoji: false, semaSpremna: false };
+    }
+    throw e;
+  }
+}
+
+// Da li ova korisnica ima podešen asistent (svoj red). Ulaz u /asistent se
+// prikazuje samo tada, pa ostale korisnice ne vide funkciju koja im još ne radi.
+// Bilo kakva greška (nema šeme, nema veze) → false: ulaz se jednostavno ne prikaže.
+export async function imaAsistenta(): Promise<boolean> {
+  try {
+    const { pb } = await pbUser();
+    const res = await pb.collection(KOLEKCIJA).getList(1, 1, { fields: "id", skipTotal: true });
+    return res.items.length > 0;
+  } catch (e) {
+    // redirect() iz pbUser baca interni Next signal — propusti ga.
+    if (e && typeof e === "object" && "digest" in e) throw e;
+    return false;
+  }
+}
+
+// Čuva unos sa ekrana Podešavanja. Brojač troška (potroseno_*) se odavde nikad
+// ne šalje — PocketBase pravila bi takav zahtev i odbila.
+export async function sacuvajAsistentPodesavanja(
+  unos: SirovUnosPodesavanja
+): Promise<AsistentPodesavanja> {
+  const { pb, userId } = await pbUser();
+  const cisto = ocistiPodesavanja(unos);
+  const res = await pb.collection(KOLEKCIJA).getList(1, 1, { fields: "id", skipTotal: true });
+  const postojeci = res.items[0] as Rec | undefined;
+  const sacuvan = postojeci
+    ? await pb.collection(KOLEKCIJA).update(postojeci.id, cisto)
+    : await pb.collection(KOLEKCIJA).create({ ...cisto, user: userId });
+  return podesavanjaIzZapisa(sacuvan as Rec);
+}
