@@ -97,8 +97,9 @@ po korisnici u `app_settings`, UI na stranici Podešavanja (`TransportSettings`)
 
 ## AI asistent (u izradi — `docs/asistent-spec.md`)
 Asistent odgovara kupcima u Instagram DM-u i pravi NACRT porudžbine; potvrđuje samo vlasnica.
-Radi se po fazama F1–F5 iz spec-a. Urađeno: **F1 (šema + podešavanja)**, **F2 (mozak + test chat + eval)**.
-Odstupanja od spec-a su u dodacima na kraju spec-a („odluke iz F1/F2“) — pročitaj ih pre sledeće faze.
+Radi se po fazama F1–F5 iz spec-a. Urađeno: **F1 (šema + podešavanja)**, **F2 (mozak + test chat + eval)**,
+**F3 (nacrti i potvrda)**.
+Odstupanja od spec-a su u dodacima na kraju spec-a („odluke iz F1/F2/F3“) — pročitaj ih pre sledeće faze.
 - Kolekcije: `asistent_podesavanja` (jedan red po korisnici), `ig_veze` (samo superuser),
   `razgovori`, `poruke`, `nacrti_porudzbina`. Na produkciju su uvezene 7. dec 2026.
 - **Dozvola:** red u `asistent_podesavanja` pravi samo superuser (seed/admin). Ko ima red, sme da
@@ -112,15 +113,31 @@ Odstupanja od spec-a su u dodacima na kraju spec-a („odluke iz F1/F2“) — p
     `predaj_vlasnici`), `prompt.ts` (3 bloka: pravila / biznis / danas; prva dva keširana),
   - `mozak.ts` (`obradiRazgovor`: debounce, brava, petlja alata, rok 20 s, fallback, trošak),
   - `trosak.ts` (`CENOVNIK` sa datumom provere — ažurirati kad se cene promene),
+  - `nacrt-pravila.ts` (ČISTA pravila ekrana nacrta: šta od forme ulazi u porudžbinu, šabloni poruka,
+    razlozi odbijanja, predlog datuma), `nacrti.ts` (lista, potvrda, odbijanje, preuzimanje — sa tokenom
+    korisnice, `pbUser()`), `obavestenja.ts` (push vlasnici),
   - `kanali/web.ts` (test chat; Instagram dolazi u F4).
 - Server je autoritet: model ne računa cene i ne vidi bazu; slobodan tekst kupca ne ulazi u
   sistemski prompt. Statični prompt ne pominje ni biznis ni ime vlasnice (ime ide kroz `dodatna_pravila`).
 - Brojač troška (`potroseno_usd`, `potroseno_mesec`) piše samo server: PB pravila odbijaju
   create/update sa korisničkim tokenom ako zahtev sadrži ta polja. Test chat troši isti budžet.
 - Nacrti iz test chata imaju `podaci.test = true`: ne zauzimaju kapacitet i NE SMEJU postati
-  porudžbina (F3 mora to da odbije). `posalji_na_potvrdu` još ne šalje push (F3).
-- Ekrani: `/asistent` (Podešavanja) i `/asistent/test` (proba, `TestChat`), API `/api/asistent/test`
-  (`pbUserVerified()` + provera reda). Ulaz je kartica na `/podesavanja`, vidljiva samo korisnici sa redom.
+  porudžbina (`potvrdiNacrt` to odbija, ekran nema dugme). `posalji_na_potvrdu` šalje push vlasnici
+  (ne za test nacrt).
+- **Potvrda nacrta** ide kroz postojeći `saveOrder()` sa tokenom vlasnice. U porudžbinu ulazi ono što
+  je ona poslala sa forme, kroz `unosZaPotvrdu()`: samo poznata polja porudžbine, bez `id`-ja, pa
+  `za_odluku`/`prilozi`/`test` ne mogu da uđu. Razgovor i poruke korisnica samo čita; beleške i režim
+  razgovora upisuje `db.ts` sa `userId` iz `pbUserVerified()`.
+- **Poruke kupcu se još ne šalju** (nema kanala do F4): ekran ih prikaže za kopiranje. Mesto za slanje
+  je `posleOdluke()` u `nacrti.ts`. U test chatu se poruka vlasnice upisuje u prepisku.
+- Ekrani: `/asistent` (tabovi „Na čekanju“ i „Podešavanja“), `/asistent/nacrt/[id]` (`NacrtEkran`:
+  prepiska + `OrderForm` + Potvrdi/Odbij/Preuzmi), `/asistent/test` (proba, `TestChat`), API
+  `/api/asistent/test` (`pbUserVerified()` + provera reda).
+- Ulaz: stavka „Asistent“ sa bedžom u bočnoj navigaciji, na telefonu dugme u gornjoj traci
+  (`AsistentNav`), i kartica na `/podesavanja` — sve samo za korisnicu sa redom.
+- **„Danas“**: sekcija „Porudžbine iz poruka“ na vrhu (`AsistentNaDanas`) — nacrti koji čekaju potvrdu
+  (sa `za_odluku`) i porudžbine iz nacrta koje su potvrđene a nisu isporučene. `pregledAsistenta()`
+  nikad ne baca, pa početna radi i bez asistenta. Test nacrti se vide sa oznakom TEST, ali se ne broje.
 - Env: `ANTHROPIC_API_KEY` (obavezan za model; čita se samo on), `ASISTENT_MODEL`
   (podrazumevano `claude-haiku-5-5`), opciono `ASISTENT_EFFORT`.
 - `npm test` — unit testovi (`node --test`, fajlovi `*.test.ts`). `npm run asistent:eval` — 18 scenarija
@@ -130,5 +147,5 @@ Odstupanja od spec-a su u dodacima na kraju spec-a („odluke iz F1/F2“) — p
   Zvanične cene su u Google tabeli koju čita javna porudžbenica (`rdk-porudzbenica`), ne u `rdk_proizvodi.xlsx`.
 - **Zahtev za vlasnicu:** datum pre redovnog roka (`min_dana_unapred`) i mesto dostave van spiska se NE
   odbijaju: nacrt ide vlasnici sa `podaci.za_odluku` (šta odstupa), a model kupcu ništa ne obećava.
-  Tvrdo se odbija: neispravan/prošao datum, pun dan, dostava kad je spisak mesta prazan. F3 mora da
-  prikaže `za_odluku` na ekranu nacrta i da ga izbaci pre `saveOrder`.
+  Tvrdo se odbija: neispravan/prošao datum, pun dan, dostava kad je spisak mesta prazan. Ekran nacrta
+  prikazuje `za_odluku` na vrhu i iznad dugmeta Potvrdi; u porudžbinu ne ulazi.

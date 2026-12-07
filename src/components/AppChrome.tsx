@@ -9,6 +9,7 @@ import { Uputstvo } from "@/components/Uputstvo";
 import { BrandProvider, useBrend } from "@/components/BrandStyle";
 import { TrialBanner } from "@/components/TrialBanner";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { AsistentNavStavka, AsistentStanje, AsistentTopDugme } from "@/components/asistent/AsistentNav";
 
 const NAV = [
   { href: "/", label: "Danas", icon: Home },
@@ -29,6 +30,7 @@ function titleFor(pathname: string): string {
   if (pathname.startsWith("/statistika")) return "Statistika";
   if (pathname.startsWith("/podesavanja")) return "Podešavanja";
   if (pathname.startsWith("/asistent/test")) return "Asistent · proba";
+  if (pathname.startsWith("/asistent/nacrt")) return "Nacrt porudžbine";
   if (pathname.startsWith("/asistent")) return "Asistent";
   return "Ružini kolači";
 }
@@ -97,6 +99,7 @@ export function AppChrome({ children }: { children: React.ReactNode }) {
 
   return (
     <BrandProvider>
+    <AsistentStanje>
     <div className="flex min-h-dvh">
       {/* ── Sidebar (desktop) ── */}
       <aside className="hidden min-[861px]:flex w-[230px] flex-none flex-col gap-2 border-r-2 border-[var(--divider)] p-4 sticky top-0 h-dvh overflow-auto">
@@ -109,6 +112,8 @@ export function AppChrome({ children }: { children: React.ReactNode }) {
             <span>{label}</span>
           </Link>
         ))}
+        {/* Asistent za poruke: samo za nalog koji ga ima, sa brojem nacrta na čekanju */}
+        <AsistentNavStavka />
         <div className="flex-1" />
         <Link href="/podesavanja" className={`navitem ${isActive("/podesavanja") ? "active" : ""}`}>
           <Settings size={20} />
@@ -126,6 +131,7 @@ export function AppChrome({ children }: { children: React.ReactNode }) {
           <BrendMark />
           <h4 className="flex-1 text-[22px] m-0 truncate">{titleFor(pathname)}</h4>
           <ThemeToggle />
+          <AsistentTopDugme />
           <Link
             href="/podesavanja"
             className="min-[861px]:hidden btn btn-secondary btn-icon"
@@ -167,6 +173,7 @@ export function AppChrome({ children }: { children: React.ReactNode }) {
       <PushSetup />
       <Uputstvo />
     </div>
+    </AsistentStanje>
     </BrandProvider>
   );
 }

@@ -525,8 +525,8 @@ Razlike i praznine koje treba imati u vidu:
     vlasnici kao zahtev, a ona odlučuje da li može da ga uklopi.
   - **Besplatna dostava:** od 15.000 RSD. To je već `app_settings.besplatna_dostava_od`, pa u kodu
     nije bilo izmene.
-- Javna porudžbenica (drugi projekat) još kaže besplatna dostava od 10.000 RSD i „Rok: 48–72h“ u
-  zaglavlju. Nije menjano ovde; treba je uskladiti da kupac ne vidi dva različita podatka.
+- Javna porudžbenica (drugi projekat, `rdk-porudzbenica`) je usklađena istog dana: besplatna dostava
+  od 15.000 RSD i rok najmanje 5 dana unapred, uz kraći rok kao zahtev.
 
 ### Zahtev za vlasnicu (izmena §3 validacije)
 
@@ -546,3 +546,84 @@ Važi za sve korisnice (nije zakucano za Ružicu).
   izbaci `za_odluku` (kao i `prilozi`/`test`) pre poziva `saveOrder`.
 - Opis `proveri_datum` u §3 i scenariji 3 („za sutra“) i 5 (grad van spiska) u §7 čitaju se uz ovu
   izmenu: eval sada očekuje zahtev, ne odbijanje (`scripts/asistent-eval.ts`).
+
+## Dodatak: odluke iz F3 (nacrti i potvrda)
+
+Urađeno po §6 i §11/F3. Bez izmene šeme: sve staje u postojeća pravila kolekcija.
+
+**Ko šta sme (bezbednost)**
+- Nacrt se **čita i menja sa tokenom vlasnice** (`pbUser()`), u `src/lib/asistent/nacrti.ts`. Tuđ nacrt
+  za nju ne postoji (PocketBase vraća 404). Potvrda zove postojeći `saveOrder()` — isti put kojim
+  porudžbina nastaje i ručno. Asistent sam ne potvrđuje ništa.
+- Razgovor i poruke vlasnica sme samo da čita, pa se beleška u prepisci, režim razgovora i brisanje
+  prikupljenih podataka upisuju preko `db.ts` (superuser), i to tek sa `userId` iz `pbUserVerified()`.
+- U porudžbinu ulazi **ono što je vlasnica poslala sa forme**, ne sačuvani JSON nacrta. `unosZaPotvrdu()`
+  (`nacrt-pravila.ts`) prepisuje samo poznata polja porudžbine, pa `za_odluku`, `prilozi` i `test` ne
+  mogu da uđu, a `id` se uvek izbacuje (potvrda pravi NOVU porudžbinu, nikad ne menja postojeću).
+- **Test nacrt ne može da postane porudžbina**: odbija ga server (`podaci.test` ili kanal `web_test`),
+  a ekran za njega nema dugme Potvrdi. Može da se odbije ili obriše resetom test razgovora.
+
+**Potvrdi**
+- Redosled: `saveOrder()` → nacrt `status = potvrdjen` + `order`. Ako drugi korak ne uspe, porudžbina
+  postoji, a ekran dobija upozorenje da nacrt ne potvrđuje ponovo (da ne nastane duplikat).
+- Napomena dobija „Iz DM asistenta“ (jednom). Status je `primljena`, osim ako ga vlasnica na formi
+  sama promeni u drugi ispravan status.
+- Posle potvrde se `razgovori.prikupljeno` prazni: sledeća poruka kupca kreće od praznog lista, da
+  asistent ne pošalje isti nacrt još jednom. U prepisku ide `sistem` beleška.
+- Forma je postojeći `OrderForm` (nove opcione osobine `akcija`, `posleUspeha`, `tekstDugmeta`,
+  `zakljucano`, `iznadDugmeta`). Nacrt joj stiže bez `id`-ja, pa se kilometraža i cena dostave računaju
+  kao za novu porudžbinu. Čitanje forme je izdvojeno u `src/lib/porudzbina-forma.ts`
+  (`orderInputIzForme`) i koriste ga i `saveOrderAction` i potvrda nacrta.
+- **Komadna stavka** (box, bez težine) nosi samo `total`. Forma je ranije računala cenu stavke samo kao
+  težina × cena/kg, pa bi takva stavka izgubila cenu; sada je čuva i dozvoljava da se ručno ispravi.
+  Za postojeće porudžbine se ništa ne menja (one nemaju stavke sa cenom bez težine).
+- `za_odluku` se vidi dva puta: na vrhu ekrana i odmah iznad dugmeta Potvrdi.
+
+**Odbij**
+- Razlog: „Datum je popunjen“, „Ne radimo to“ ili „Drugo“ (tekst obavezan). Upisuje se u `razlog_odbijanja`.
+- Poruka kupcu je predlog po šablonu `poruka_odbijanja`; kad je razlog datum, uz najbliži slobodan
+  termin po redovnom roku koji nije odbijeni dan (`predlogDatuma`). Vlasnica je vidi i može da je izmeni
+  pre odbijanja; prazna poruka znači da se kupcu ništa ne javlja.
+- `prikupljeno` ostaje: kupac može da predloži drugi termin i asistent nastavlja odatle.
+
+**Preuzmi razgovor**
+- `rezim = ruzica` (trajno), uz `sistem` belešku; isto dugme vraća razgovor asistentu (`rezim = bot`).
+  Odgovaranje kupcu iz aplikacije dolazi sa tabom Razgovori (F4).
+
+**Poruke kupcu (još nema kanala)**
+- Posle potvrde/odbijanja ekran prikaže tekst poruke sa dugmetom Kopiraj i napomenom da će biti
+  poslata kad se poveže Instagram (`Isporuka = "ceka_kanal"`).
+- Izuzetak je test chat, koji je sam sebi kanal: poruka vlasnice se upisuje u prepisku kao `ruzica`
+  (`Isporuka = "test_chat"`), pa se u probi vidi ceo krug: nacrt → odbijanje → poruka kupcu.
+- **Za F4:** `posleOdluke()` u `nacrti.ts` je mesto gde se dodaje stvarno slanje (provera prozora 24 h,
+  pa `poruka_potvrde`/`poruka_odbijanja`), uz upis poruke u prepisku.
+
+**Push**
+- `posalji_na_potvrdu` šalje push vlasnici čim nacrt nastane (`obavestiONacrtu`, url
+  `/asistent/nacrt/{id}`, telo „ime · proizvod · datum“). Test nacrt ne šalje push.
+  `obavesti()` je premešten iz `mozak.ts` u `src/lib/asistent/obavestenja.ts`.
+
+**Ekran „Danas“ (izmena §6, Igor, 7. dec 2026)**
+- Umesto jednog reda banera, na vrhu ekrana je **sekcija „Porudžbine iz poruka“** (`AsistentNaDanas`):
+  1. nacrti koji **čekaju potvrdu i pregled** — istaknuti, sa oznakom „Čeka potvrdu“ i, ako postoji,
+     redom „Traži tvoju odluku: …“ (`za_odluku`);
+  2. porudžbine koje su iz nacrta **već potvrđene**, a još nisu isporučene (po datumu isporuke).
+- Sekcije nema kad nema ni jednog ni drugog, pa nalog bez asistenta vidi ekran kao i pre.
+  `pregledAsistenta()` nikad ne baca i ne preusmerava (bez šeme ili veze vraća „nema“).
+- Test nacrti se u sekciji i u tabu „Na čekanju“ vide sa oznakom TEST (na kraju liste), ali se **ne
+  broje**: ni u naslovu sekcije, ni u bedžu.
+
+**Navigacija**
+- Stavka „Asistent“ sa bedžom je u bočnoj navigaciji (desktop). Na telefonu donja navigacija već ima
+  pet stavki, pa je asistent **dugme sa bedžom u gornjoj traci**, pored podešavanja. Vidi ga samo nalog
+  koji ima red u `asistent_podesavanja`; nalog bez asistenta se pita jednom po učitavanju aplikacije.
+- `/asistent` ima tabove „Na čekanju“ (podrazumevan) i „Podešavanja“ (`?tab=podesavanja`).
+
+**Šta nije u F3**
+- Podsetnik za nacrt stariji od 24 h i istek nacrta (`istekao`) su cron iz §9 → F4.
+- Slike kupca (`prilozi`) se na ekranu nacrta prikazuju kao veze; ne prenose se u `orders.slika`.
+  Instagram URL-ovi ističu, pa F4 treba da odluči da li se slika preuzima pri prijemu poruke.
+- Dva istovremena tapa na Potvrdi sa dva uređaja mogu da naprave dve porudžbine (PocketBase nema
+  uslovni upis sa korisničkim tokenom). Dugme se zaključava dok zahtev traje; šire rešenje nije rađeno.
+- Pravi nacrt ne može da nastane pre Instagrama (F4), pa je put Potvrdi pokriven unit testovima
+  (`nacrt-pravila.test.ts`) i proverom ekrana, a prvi put će se izvršiti uživo u F4.

@@ -2,6 +2,7 @@ import "server-only";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { AsistentPodesavanja, Razgovor } from "@/lib/asistent/tipovi";
 import { izmeniRazgovor, nacrtNaCekanju, napraviNacrt, upisiPoruku } from "@/lib/asistent/db";
+import { obavestiONacrtu } from "@/lib/asistent/obavestenja";
 import {
   danasBeograd,
   danUNedelji,
@@ -237,7 +238,8 @@ async function posaljiNaPotvrduAlat(k: KontekstAlata): Promise<RezultatAlata> {
   const nacrt = await napraviNacrt(k.userId, k.razgovor.id, k.test ? { ...podaci, test: true } : podaci, provera.okvirna_cena);
   k.nacrtPoslat = true;
   k.nacrtId = nacrt.id;
-  // F3: ovde ide push vlasnici (url /asistent/nacrt/{id}); u F2 se nacrt samo pravi.
+  // Vlasnica odmah saznaje da nacrt čeka. Test nacrt ne šalje obaveštenje.
+  if (!k.test) await obavestiONacrtu(k.userId, nacrt.id, podaci);
   return {
     greska: false,
     rezultat: {

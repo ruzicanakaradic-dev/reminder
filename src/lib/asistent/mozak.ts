@@ -1,6 +1,6 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
-import { isPushConfigured, sendPushToUser, type PushPayload } from "@/lib/push";
+import { obavesti } from "@/lib/asistent/obavestenja";
 import type { AsistentPodesavanja, Poruka, Razgovor } from "@/lib/asistent/tipovi";
 import { ALATI, izvrsiAlat, type KontekstAlata } from "@/lib/asistent/alati";
 import {
@@ -131,15 +131,6 @@ function opisGreske(e: unknown, prekinuto: boolean): string {
   const poruka = e instanceof Error ? e.message : String(e);
   if (/ANTHROPIC_API_KEY|apiKey|authToken/i.test(poruka)) return "server nema ANTHROPIC_API_KEY";
   return poruka.slice(0, 300);
-}
-
-async function obavesti(userId: string, payload: PushPayload): Promise<void> {
-  if (!isPushConfigured()) return;
-  try {
-    await sendPushToUser(userId, payload);
-  } catch {
-    console.error("[asistent] push vlasnici nije poslat");
-  }
 }
 
 type IshodPetlje = { tekst: string; koraci: Korak[] };

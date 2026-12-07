@@ -175,16 +175,6 @@ export async function igVezaStatus(userId: string): Promise<IgVezaStatus> {
   };
 }
 
-// Koliko nacrta čeka potvrdu (bedž u navigaciji, baner na početnoj — F3).
-export async function brojNacrtaNaCekanju(userId: string): Promise<number> {
-  const pb = await pbAdmin();
-  const res = await pb.collection("nacrti_porudzbina").getList(1, 1, {
-    filter: zaKorisnicu(pb, userId, "status = {:st}", { st: "na_cekanju" }),
-    fields: "id",
-  });
-  return res.totalItems;
-}
-
 // ── Razgovori ──────────────────────────────────────────────────────
 
 // Zapis po id-ju, ali SAMO ako pripada korisnici (tuđi id → null). Superuser
