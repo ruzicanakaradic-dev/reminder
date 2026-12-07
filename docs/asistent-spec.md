@@ -416,3 +416,9 @@ Razlike i praznine koje treba imati u vidu:
   Ružicu: minimum za sitne kolače i minjone (tabela 3 kg, odluka iz maja 2 kg), cena kutije
   monoporcija (u tabeli 3000 u koloni „RSD/kg“), gradovi dostave (upisan primer Beograd, Novi Sad)
   i dnevni kapacitet (upisano 0 = bez provere).
+- **Provera na pravom PocketBase-u** (7. dec 2026, lokalno, PocketBase 0.40.6): uvoz starog pa novog
+  `pb_schema.json` sa Merge prolazi; pravila, jedinstveni indeksi, kaskadno brisanje i seed rade kako
+  je opisano. Verzija na Railway-u nije poznata iz repoa — ako je starija, uvoz treba probati tamo.
+- **`ig_veze.access_token` je `hidden`, ali superuser klijent ga dobija u odgovoru.** Zato svaki upit
+  nad `ig_veze` čiji rezultat ide dalje od servera mora da navede `fields` bez tokena (kao
+  `igVezaStatus()` u `db.ts`). Važi za F4.

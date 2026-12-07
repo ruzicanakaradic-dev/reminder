@@ -178,8 +178,9 @@ def main() -> None:
         )
     if not up.ok:
         sys.exit(f"Upis nije uspeo ({up.status_code}): {up.text}")
+    prekidac = "prekidač i brojač troška nisu dirani" if postojeci else "isključen"
     print(f"Gotovo. Asistent podešen za korisnika {uid}: {len(KATALOG)} proizvoda, "
-          f"budžet {PODESAVANJA['mesecni_budzet_usd']} USD, isključen. "
+          f"budžet {PODESAVANJA['mesecni_budzet_usd']} USD, {prekidac}. "
           f"Adresa preuzimanja: {adresa or '(prazno — upisati u aplikaciji)'}")
 
 
