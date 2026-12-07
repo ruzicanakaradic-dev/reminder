@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bell, LogOut, Loader2, BellRing, Check, Lock, Volume2, AlertTriangle, GraduationCap, PlayCircle } from "lucide-react";
+import Link from "next/link";
+import { Bell, LogOut, Loader2, BellRing, Check, Lock, Volume2, AlertTriangle, GraduationCap, PlayCircle, MessageCircle, ChevronRight } from "lucide-react";
 import { PageHeader } from "@/components/ui";
 import { UPUTSTVO_EVENT } from "@/components/Uputstvo";
 import { TransportSettings } from "@/components/TransportSettings";
 import { MojBrend } from "@/components/MojBrend";
 import { VAPID_PUBLIC_KEY } from "@/lib/vapid";
+import { asistentDostupanAction } from "@/app/asistent/actions";
 
 type Status = "loading" | "unsupported" | "denied" | "off" | "on";
 
@@ -17,6 +19,12 @@ export default function PodesavanjaPage() {
   const [tone, setTone] = useState<"ok" | "warn">("ok");
   const [busy, setBusy] = useState<null | "enable" | "test" | "sound">(null);
   const [status, setStatus] = useState<Status>("loading");
+  // Ulaz u asistenta vide samo korisnice kojima je asistent podešen (imaju svoj red).
+  const [asistent, setAsistent] = useState(false);
+
+  useEffect(() => {
+    asistentDostupanAction().then(setAsistent).catch(() => setAsistent(false));
+  }, []);
 
   // Očitaj trenutno stanje: dozvola + da li postoji sačuvana pretplata
   const refreshStatus = useCallback(async () => {
@@ -184,6 +192,18 @@ export default function PodesavanjaPage() {
       <PageHeader title="Podešavanja" />
 
       <MojBrend />
+
+      {asistent && (
+        <Link href="/asistent" className="card p-5 flex items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 text-ink font-semibold">
+              <MessageCircle size={18} className="text-[var(--brand)]" /> Asistent za poruke
+            </div>
+            <p className="text-sm text-muted mt-1">Katalog, pravila porudžbine i poruke koje asistent šalje kupcima.</p>
+          </div>
+          <ChevronRight size={20} className="text-muted shrink-0" />
+        </Link>
+      )}
 
       <div className="card p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
