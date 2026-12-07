@@ -16,7 +16,8 @@ import {
   type SmerPoruke,
   type StatusNacrta,
 } from "@/lib/asistent/tipovi";
-import { podesavanjaIzZapisa } from "@/lib/asistent/validacija";
+import { DEFAULT_SETTINGS } from "@/lib/transport";
+import { podesavanjaIzZapisa, trenutak } from "@/lib/asistent/validacija";
 
 // Svi PocketBase upiti asistenta koji rade u POZADINI (webhook, cron, obrada
 // razgovora) — preko superuser klijenta, koji vidi podatke SVIH korisnica.
@@ -125,13 +126,35 @@ export function nacrtIzZapisa(r: Rec): Nacrt {
 // Podešavanja asistenta jedne korisnice (za obradu razgovora u pozadini).
 // Bez reda → podrazumevane vrednosti, u kojima je asistent ISKLJUČEN.
 export async function podesavanjaKorisnice(userId: string): Promise<AsistentPodesavanja> {
+  return (await podesavanjaAkoPostoje(userId)) ?? { ...DEFAULT_ASISTENT_PODESAVANJA };
+}
+
+// Isto, ali null kad korisnica nema svoj red. Red pravi samo server (seed /
+// superuser), pa je „ima red“ ujedno i dozvola da asistent za nju troši model.
+export async function podesavanjaAkoPostoje(userId: string): Promise<AsistentPodesavanja | null> {
   const pb = await pbAdmin();
   const res = await pb.collection("asistent_podesavanja").getList(1, 1, {
     filter: zaKorisnicu(pb, userId),
     skipTotal: true,
   });
   const r = res.items[0] as Rec | undefined;
-  return r ? podesavanjaIzZapisa(r) : { ...DEFAULT_ASISTENT_PODESAVANJA };
+  return r ? podesavanjaIzZapisa(r) : null;
+}
+
+// Naziv biznisa i prag besplatne dostave iz `app_settings` (bez reda →
+// podrazumevano, kao getSettings() u data.ts).
+export async function postavkeBiznisa(userId: string): Promise<{ naziv_biznisa: string; besplatna_dostava_od: number }> {
+  const pb = await pbAdmin();
+  const res = await pb.collection("app_settings").getList(1, 1, {
+    filter: zaKorisnicu(pb, userId),
+    fields: "naziv_biznisa,besplatna_dostava_od",
+    skipTotal: true,
+  });
+  const r = res.items[0] as Rec | undefined;
+  return {
+    naziv_biznisa: s(r?.naziv_biznisa) ?? "",
+    besplatna_dostava_od: n(r?.besplatna_dostava_od) || DEFAULT_SETTINGS.besplatna_dostava_od,
+  };
 }
 
 // Status Instagram veze za prikaz u aplikaciji. `access_token` se ne čita.
@@ -160,4 +183,252 @@ export async function brojNacrtaNaCekanju(userId: string): Promise<number> {
     fields: "id",
   });
   return res.totalItems;
+}
+
+// ── Razgovori ──────────────────────────────────────────────────────
+
+// Zapis po id-ju, ali SAMO ako pripada korisnici (tuđi id → null). Superuser
+// klijent bi `getOne(id)` vratio bez obzira čiji je zapis, zato ide kroz filter.
+async function svojZapis(pb: PocketBase, kolekcija: string, userId: string, id: string, fields?: string): Promise<Rec | null> {
+  if (!id) return null;
+  const res = await pb.collection(kolekcija).getList(1, 1, {
+    filter: zaKorisnicu(pb, userId, "id = {:id}", { id }),
+    skipTotal: true,
+    ...(fields ? { fields } : {}),
+  });
+  return (res.items[0] as Rec | undefined) ?? null;
+}
+
+async function obavezanZapis(pb: PocketBase, kolekcija: string, userId: string, id: string): Promise<Rec> {
+  const r = await svojZapis(pb, kolekcija, userId, id, "id");
+  if (!r) throw new Error(`asistent/db: zapis ${kolekcija}/${id} ne postoji ili ne pripada korisnici.`);
+  return r;
+}
+
+export async function razgovorKorisnice(userId: string, razgovorId: string): Promise<Razgovor | null> {
+  const pb = await pbAdmin();
+  const r = await svojZapis(pb, "razgovori", userId, razgovorId);
+  return r ? razgovorIzZapisa(r) : null;
+}
+
+export async function razgovorPoSpoljnomId(userId: string, kanal: Kanal, spoljniId: string): Promise<Razgovor | null> {
+  const pb = await pbAdmin();
+  const res = await pb.collection("razgovori").getList(1, 1, {
+    filter: zaKorisnicu(pb, userId, "kanal = {:kanal} && spoljni_id = {:sid}", { kanal, sid: spoljniId }),
+    skipTotal: true,
+  });
+  const r = res.items[0] as Rec | undefined;
+  return r ? razgovorIzZapisa(r) : null;
+}
+
+// Vraća postojeći razgovor ili pravi nov (režim „bot“).
+export async function nadjiIliNapraviRazgovor(userId: string, kanal: Kanal, spoljniId: string): Promise<Razgovor> {
+  const postojeci = await razgovorPoSpoljnomId(userId, kanal, spoljniId);
+  if (postojeci) return postojeci;
+  const pb = await pbAdmin();
+  try {
+    const r = await pb.collection("razgovori").create({
+      user: userId,
+      kanal,
+      spoljni_id: spoljniId,
+      rezim: "bot",
+      prikupljeno: { ...PRAZNA_PRIKUPLJENA_POLJA },
+    });
+    return razgovorIzZapisa(r as Rec);
+  } catch (e) {
+    // Dva zahteva u isto vreme: drugi pada na jedinstvenom indeksu → uzmi onaj koji je napravljen.
+    const napravljen = await razgovorPoSpoljnomId(userId, kanal, spoljniId);
+    if (napravljen) return napravljen;
+    throw e;
+  }
+}
+
+export type IzmeneRazgovora = Partial<{
+  rezim: RezimRazgovora;
+  rezim_do: string | null;
+  prikupljeno: PrikupljenaPolja;
+  poslednja_kupac: string | null;
+  prozor_do: string | null;
+  follow_up_poslat: boolean;
+  kupac_ime: string | null;
+}>;
+
+export async function izmeniRazgovor(userId: string, razgovorId: string, izmene: IzmeneRazgovora): Promise<void> {
+  const pb = await pbAdmin();
+  await obavezanZapis(pb, "razgovori", userId, razgovorId);
+  // PocketBase ne čuva NULL: null → prazno
+  const telo = Object.fromEntries(Object.entries(izmene).map(([k, v]) => [k, v === null ? "" : v]));
+  await pb.collection("razgovori").update(razgovorId, telo);
+}
+
+// Briše razgovor; poruke i nacrti tog razgovora se brišu kaskadno.
+export async function obrisiRazgovor(userId: string, razgovorId: string): Promise<void> {
+  const pb = await pbAdmin();
+  await obavezanZapis(pb, "razgovori", userId, razgovorId);
+  await pb.collection("razgovori").delete(razgovorId);
+}
+
+// ── Brava obrade (razgovori.obrada_od) ─────────────────────────────
+// PocketBase nema „upiši ako je prazno“, pa je brava optimistička: upiši svoj
+// trenutak, sačekaj, pročitaj ponovo — ko vidi svoj trenutak, drži bravu.
+// Dva zahteva u istoj milisekundi mogu oba da prođu; to pokriva debounce u
+// mozak.ts (obrađuje se samo poziv za POSLEDNJU poruku kupca).
+
+export const BRAVA_ZASTAREVA_MS = 60_000; // obrada traje najviše ~25 s; starija brava je ostala od srušenog poziva
+
+const pauza = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+// Vraća „ključ“ brave, ili null ako razgovor već neko obrađuje.
+export async function zakljucajRazgovor(userId: string, razgovorId: string): Promise<string | null> {
+  const pb = await pbAdmin();
+  const r = await svojZapis(pb, "razgovori", userId, razgovorId, "id,obrada_od");
+  if (!r) return null;
+  const drzi = trenutak(s(r.obrada_od));
+  if (Date.now() - drzi < BRAVA_ZASTAREVA_MS) return null;
+  const kljuc = new Date().toISOString();
+  await pb.collection("razgovori").update(razgovorId, { obrada_od: kljuc });
+  await pauza(120 + Math.floor(Math.random() * 80));
+  const posle = await svojZapis(pb, "razgovori", userId, razgovorId, "id,obrada_od");
+  return posle && trenutak(s(posle.obrada_od)) === Date.parse(kljuc) ? kljuc : null;
+}
+
+// Otključava samo ako bravu i dalje držimo mi (da ne otključamo tuđu).
+export async function otkljucajRazgovor(userId: string, razgovorId: string, kljuc: string): Promise<void> {
+  const pb = await pbAdmin();
+  const r = await svojZapis(pb, "razgovori", userId, razgovorId, "id,obrada_od");
+  if (r && trenutak(s(r.obrada_od)) === Date.parse(kljuc)) {
+    await pb.collection("razgovori").update(razgovorId, { obrada_od: "" });
+  }
+}
+
+// ── Poruke ─────────────────────────────────────────────────────────
+
+// Poslednjih `limit` poruka razgovora, od najstarije ka najnovijoj.
+export async function poslednjePoruke(userId: string, razgovorId: string, limit: number): Promise<Poruka[]> {
+  const pb = await pbAdmin();
+  const res = await pb.collection("poruke").getList(1, limit, {
+    filter: zaKorisnicu(pb, userId, "razgovor = {:rid}", { rid: razgovorId }),
+    sort: "-created",
+    skipTotal: true,
+  });
+  return (res.items as Rec[]).map(porukaIzZapisa).reverse();
+}
+
+// Id poslednje poruke kupca (za debounce: „da li je posle moje stigla nova?“).
+export async function poslednjaPorukaKupca(userId: string, razgovorId: string): Promise<string | null> {
+  const pb = await pbAdmin();
+  const res = await pb.collection("poruke").getList(1, 1, {
+    filter: zaKorisnicu(pb, userId, 'razgovor = {:rid} && smer = "kupac"', { rid: razgovorId }),
+    sort: "-created",
+    fields: "id",
+    skipTotal: true,
+  });
+  return (res.items[0] as Rec | undefined)?.id ?? null;
+}
+
+export type NovaPoruka = {
+  smer: SmerPoruke;
+  tekst: string;
+  prilozi?: string[];
+  mid?: string;
+  tokeni_ulaz?: number;
+  tokeni_izlaz?: number;
+  tokeni_kes?: number;
+  trosak_usd?: number;
+  greska?: string;
+};
+
+export async function upisiPoruku(userId: string, razgovorId: string, p: NovaPoruka): Promise<Poruka> {
+  const pb = await pbAdmin();
+  await obavezanZapis(pb, "razgovori", userId, razgovorId);
+  const r = await pb.collection("poruke").create({
+    user: userId,
+    razgovor: razgovorId,
+    smer: p.smer,
+    tekst: p.tekst.slice(0, 10_000),
+    prilozi: p.prilozi ?? [],
+    mid: p.mid ?? "",
+    tokeni_ulaz: p.tokeni_ulaz ?? 0,
+    tokeni_izlaz: p.tokeni_izlaz ?? 0,
+    tokeni_kes: p.tokeni_kes ?? 0,
+    trosak_usd: p.trosak_usd ?? 0,
+    greska: (p.greska ?? "").slice(0, 2000),
+  });
+  return porukaIzZapisa(r as Rec);
+}
+
+// ── Zauzetost po danima (kapacitet) ────────────────────────────────
+
+// Broj porudžbina + nacrta na čekanju po datumu isporuke, u zadatom rasponu.
+// Nacrti iz test chata se ne računaju (ne smeju da zauzmu pravi termin).
+export async function zauzetostPoDanima(userId: string, od: string, doDatuma: string): Promise<Record<string, number>> {
+  const pb = await pbAdmin();
+  const [porudzbine, nacrti] = await Promise.all([
+    pb.collection("orders").getFullList({
+      filter: zaKorisnicu(pb, userId, "datum_isporuke >= {:od} && datum_isporuke <= {:do}", { od, do: doDatuma }),
+      fields: "datum_isporuke",
+    }),
+    pb.collection("nacrti_porudzbina").getFullList({
+      filter: zaKorisnicu(pb, userId, 'status = "na_cekanju" && razgovor.kanal != "web_test"'),
+      fields: "podaci",
+    }),
+  ]);
+  const zauzeto: Record<string, number> = {};
+  const dodaj = (d: unknown) => {
+    if (typeof d === "string" && d >= od && d <= doDatuma) zauzeto[d] = (zauzeto[d] ?? 0) + 1;
+  };
+  for (const o of porudzbine as Rec[]) dodaj(o.datum_isporuke);
+  for (const nacrt of nacrti as Rec[]) dodaj((nacrt.podaci as { datum_isporuke?: unknown } | null)?.datum_isporuke);
+  return zauzeto;
+}
+
+// ── Nacrti ─────────────────────────────────────────────────────────
+
+// Nacrt ovog razgovora koji čeka potvrdu (najnoviji), ili null.
+export async function nacrtNaCekanju(userId: string, razgovorId: string): Promise<Nacrt | null> {
+  const pb = await pbAdmin();
+  const res = await pb.collection("nacrti_porudzbina").getList(1, 1, {
+    filter: zaKorisnicu(pb, userId, 'razgovor = {:rid} && status = "na_cekanju"', { rid: razgovorId }),
+    sort: "-created",
+    skipTotal: true,
+  });
+  const r = res.items[0] as Rec | undefined;
+  return r ? nacrtIzZapisa(r) : null;
+}
+
+// Pravi nacrt „na čekanju“. Nacrt NIJE porudžbina: u `orders` ulazi tek kad ga vlasnica potvrdi (F3).
+export async function napraviNacrt(userId: string, razgovorId: string, podaci: NacrtPodaci, okvirnaCena: number | null): Promise<Nacrt> {
+  const pb = await pbAdmin();
+  await obavezanZapis(pb, "razgovori", userId, razgovorId);
+  const r = await pb.collection("nacrti_porudzbina").create({
+    user: userId,
+    razgovor: razgovorId,
+    status: "na_cekanju",
+    podaci,
+    okvirna_cena: okvirnaCena ?? 0,
+  });
+  return nacrtIzZapisa(r as Rec);
+}
+
+// ── Brojač troška ──────────────────────────────────────────────────
+
+// Dodaje trošak u mesečni brojač (novi mesec → brojač kreće od nule).
+// Vraća potrošeno pre i posle, da pozivalac vidi da li je pređen prag budžeta.
+export async function upisiTrosak(userId: string, usd: number, mesec: string): Promise<{ pre: number; posle: number } | null> {
+  if (!(usd > 0)) return null;
+  const pb = await pbAdmin();
+  const res = await pb.collection("asistent_podesavanja").getList(1, 1, {
+    filter: zaKorisnicu(pb, userId),
+    fields: "id,potroseno_usd,potroseno_mesec",
+    skipTotal: true,
+  });
+  const r = res.items[0] as Rec | undefined;
+  if (!r) return null;
+  if (r.potroseno_mesec === mesec) {
+    // "polje+" = PocketBase sabira na serveru, pa se dva istovremena upisa ne gaze
+    await pb.collection("asistent_podesavanja").update(r.id, { "potroseno_usd+": usd });
+    return { pre: n(r.potroseno_usd), posle: n(r.potroseno_usd) + usd };
+  }
+  await pb.collection("asistent_podesavanja").update(r.id, { potroseno_usd: usd, potroseno_mesec: mesec });
+  return { pre: 0, posle: usd };
 }

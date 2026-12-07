@@ -1,0 +1,382 @@
+import "server-only";
+import Anthropic from "@anthropic-ai/sdk";
+import { isPushConfigured, sendPushToUser, type PushPayload } from "@/lib/push";
+import type { AsistentPodesavanja, Poruka, Razgovor } from "@/lib/asistent/tipovi";
+import { ALATI, izvrsiAlat, type KontekstAlata } from "@/lib/asistent/alati";
+import {
+  izmeniRazgovor,
+  nacrtNaCekanju,
+  otkljucajRazgovor,
+  podesavanjaAkoPostoje,
+  poslednjaPorukaKupca,
+  poslednjePoruke,
+  postavkeBiznisa,
+  razgovorKorisnice,
+  upisiPoruku,
+  upisiTrosak,
+  zakljucajRazgovor,
+  zauzetostPoDanima,
+} from "@/lib/asistent/db";
+import { porukeZaModel, sistemskiPrompt } from "@/lib/asistent/prompt";
+import {
+  BEZ_POTROSNJE,
+  PODRAZUMEVANI_MODEL,
+  potrosnjaIzUsage,
+  predjeniPragovi,
+  saberiPotrosnju,
+  trosakPoziva,
+  type Potrosnja,
+} from "@/lib/asistent/trosak";
+import {
+  DANA_PRETRAGE,
+  danasBeograd,
+  dodajDane,
+  odlukaOObradi,
+  proveriPrikupljeno,
+  rokPotvrde,
+  tekuciMesec,
+  type RazlogCutanja,
+} from "@/lib/asistent/validacija";
+
+// Mozak asistenta (docs/asistent-spec.md §1, §4): jedna funkcija,
+// `obradiRazgovor`, koju zovu svi kanali (test chat sada, Instagram u F4).
+//
+//   debounce → brava → provere (uključen? režim? budžet? radno vreme?)
+//   → model + alati (najviše 5 krugova, ukupno najviše 20 s) → odgovor
+//
+// Ako bilo šta pukne, kupac JEDNOM dobija neutralnu poruku, a razgovor
+// prelazi vlasnici. Asistent nikad ne potvrđuje porudžbinu: jedino što može
+// da napravi je nacrt (alat posalji_na_potvrdu).
+
+export const FALLBACK_PORUKA = "Hvala na poruci 💜 Odgovorićemo vam lično uskoro.";
+
+const MAX_KRUGOVA_ALATA = 5;
+const ROK_MS = 20_000; // Meta traži odgovor u roku od 30 s
+const MAX_TOKENA = 4000; // razmišljanje modela + odgovor (odgovor je par rečenica)
+const PORUKA_U_ISTORIJI = 30;
+const MAX_DUZINA_ODGOVORA = 2000;
+export const DEBOUNCE_MS = 4000; // kupac često pošalje tri poruke zaredom
+const CEKANJE_BRAVE_MS = 30_000;
+
+// Šta se desilo u jednom pozivu alata (za test chat i eval izveštaj; ne čuva se u bazi).
+export type Korak = { alat: string; ulaz: unknown; rezultat: unknown; greska: boolean };
+
+export type RazlogPreskakanja =
+  | RazlogCutanja // asistent namerno ćuti: isključen, režim, budžet, radno vreme
+  | "novija_poruka" // posle ove je stigla novija poruka kupca; nju obrađuje drugi poziv
+  | "zauzeto" // razgovor obrađuje drugi poziv i nije završio na vreme
+  | "nema_poruke" // nema kupčeve poruke na koju treba odgovoriti
+  | "nema_razgovora"
+  | "nema_podesavanja"; // korisnici asistent nije omogućen
+
+export type IshodObrade =
+  | { status: "odgovoreno"; poruka: Poruka; koraci: Korak[]; trosak_usd: number; nacrtId: string | null; predato: string | null }
+  | { status: "preskoceno"; razlog: RazlogPreskakanja }
+  | { status: "greska"; greska: string; poruka: Poruka | null; koraci: Korak[]; trosak_usd: number };
+
+export type OpcijeObrade = {
+  // Poruka kupca koja je pokrenula obradu. Kad je zadata, radi debounce:
+  // posle čekanja obrađuje se samo ako je i dalje poslednja.
+  porukaId?: string;
+  debounceMs?: number;
+  // Slanje odgovora kupcu (Instagram Send API u F4). Test chat ne šalje ništa:
+  // odgovor se čita iz baze.
+  posalji?: (razgovor: Razgovor, tekst: string) => Promise<{ mid?: string } | void>;
+  // SAMO za eval skriptu: zamena podešavanja i zauzetosti, da scenario ne zavisi
+  // od toga šta je trenutno u bazi. API rute ovo nikad ne prosleđuju.
+  proba?: { podesavanja?: Partial<AsistentPodesavanja>; zauzeto?: Record<string, number> };
+};
+
+const pauza = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+export function asistentModel(): string {
+  return process.env.ASISTENT_MODEL?.trim() || PODRAZUMEVANI_MODEL;
+}
+
+// Da li server uopšte može da zove model (ključ se nikad ne ispisuje).
+export function modelPodesen(): boolean {
+  return Boolean(process.env.ANTHROPIC_API_KEY?.trim());
+}
+
+const NAPORI = ["low", "medium", "high", "xhigh", "max"] as const;
+type Napor = (typeof NAPORI)[number];
+
+// ASISTENT_EFFORT je opcion; bez njega važi podrazumevani napor modela.
+function napor(): Napor | null {
+  const v = process.env.ASISTENT_EFFORT?.trim().toLowerCase();
+  return NAPORI.includes(v as Napor) ? (v as Napor) : null;
+}
+
+let klijent: Anthropic | null = null;
+function anthropic(): Anthropic {
+  // Ključ se prosleđuje izričito: bez njega bi SDK potražio druge prijave na
+  // mašini (npr. lični nalog onoga ko razvija), a asistent sme da troši samo
+  // ključ namenjen njemu. Bez ključa → greška → fallback.
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
+  if (!apiKey) throw new Error("server nema ANTHROPIC_API_KEY");
+  klijent ??= new Anthropic({ apiKey, maxRetries: 1 });
+  return klijent;
+}
+
+// Kratak opis greške za zapis i za vlasnicu. Bez sadržaja poruka i bez tajni.
+function opisGreske(e: unknown, prekinuto: boolean): string {
+  if (prekinuto || e instanceof Anthropic.APIConnectionTimeoutError || e instanceof Anthropic.APIUserAbortError) {
+    return `model nije odgovorio za ${ROK_MS / 1000} s`;
+  }
+  if (e instanceof Anthropic.APIError) {
+    if (e.status === 401) return "model: API ključ nije ispravan (401)";
+    if (e.status === 429) return "model: previše zahteva ili potrošen kredit (429)";
+    return `model: greška ${e.status ?? "veze"}`;
+  }
+  const poruka = e instanceof Error ? e.message : String(e);
+  if (/ANTHROPIC_API_KEY|apiKey|authToken/i.test(poruka)) return "server nema ANTHROPIC_API_KEY";
+  return poruka.slice(0, 300);
+}
+
+async function obavesti(userId: string, payload: PushPayload): Promise<void> {
+  if (!isPushConfigured()) return;
+  try {
+    await sendPushToUser(userId, payload);
+  } catch {
+    console.error("[asistent] push vlasnici nije poslat");
+  }
+}
+
+type IshodPetlje = { tekst: string; koraci: Korak[] };
+
+// Razgovor sa modelom: najviše MAX_KRUGOVA_ALATA krugova alata, pa odgovor.
+// Trošak se sabira u `racun` i kad petlja pukne (ono što je potrošeno, plaća se).
+async function petlja(
+  sistem: Anthropic.TextBlockParam[],
+  poruke: Anthropic.MessageParam[],
+  k: KontekstAlata,
+  racun: { potrosnja: Potrosnja; usd: number },
+  koraci: Korak[],
+  signal: AbortSignal
+): Promise<IshodPetlje> {
+  const model = asistentModel();
+  const effort = napor();
+  for (let krug = 0; krug <= MAX_KRUGOVA_ALATA; krug++) {
+    const poslednji = krug === MAX_KRUGOVA_ALATA;
+    const odgovor = await anthropic().messages.create(
+      {
+        model,
+        max_tokens: MAX_TOKENA,
+        system: sistem,
+        tools: ALATI,
+        messages: poruke,
+        // posle petog kruga alata model mora da odgovori tekstom
+        ...(poslednji ? { tool_choice: { type: "none" as const } } : {}),
+        ...(effort ? { output_config: { effort } } : {}),
+      },
+      { signal }
+    );
+    const potrosnja = potrosnjaIzUsage(odgovor.usage);
+    racun.potrosnja = saberiPotrosnju(racun.potrosnja, potrosnja);
+    racun.usd += trosakPoziva(model, potrosnja);
+
+    if (odgovor.stop_reason === "tool_use" && !poslednji) {
+      const pozivi = odgovor.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
+      const rezultati: Anthropic.ToolResultBlockParam[] = [];
+      for (const poziv of pozivi) {
+        const r = await izvrsiAlat(poziv.name, poziv.input, k);
+        koraci.push({ alat: poziv.name, ulaz: poziv.input, rezultat: r.rezultat, greska: r.greska });
+        rezultati.push({ type: "tool_result", tool_use_id: poziv.id, content: JSON.stringify(r.rezultat), ...(r.greska ? { is_error: true } : {}) });
+      }
+      // Odgovor modela se vraća ceo i neizmenjen (i blokovi razmišljanja), a
+      // svi rezultati alata idu u JEDNOJ korisničkoj poruci.
+      poruke.push({ role: "assistant", content: odgovor.content }, { role: "user", content: rezultati });
+      continue;
+    }
+    if (odgovor.stop_reason !== "end_turn") throw new Error(`model je stao bez odgovora (${odgovor.stop_reason})`);
+    const tekst = odgovor.content
+      .filter((b): b is Anthropic.TextBlock => b.type === "text")
+      .map((b) => b.text)
+      .join("")
+      .replace(/\*\*/g, "")
+      .trim()
+      .slice(0, MAX_DUZINA_ODGOVORA);
+    if (!tekst) throw new Error("model je vratio prazan odgovor");
+    return { tekst, koraci };
+  }
+  throw new Error("model nije završio odgovor");
+}
+
+const PORUKE_CUTANJA: Partial<Record<RazlogCutanja, string>> = {
+  rezim: "Razgovor je predat vlasnici, pa asistent više ne odgovara. Za novu probu resetuj razgovor.",
+  budzet: "Mesečni budžet asistenta je potrošen, pa asistent ne odgovara do početka sledećeg meseca (ili dok se budžet ne poveća u podešavanjima).",
+};
+
+export async function obradiRazgovor(userId: string, razgovorId: string, opcije: OpcijeObrade = {}): Promise<IshodObrade> {
+  // 1) Debounce: sačekaj da kupac završi sa kucanjem.
+  if (opcije.porukaId) {
+    await pauza(opcije.debounceMs ?? DEBOUNCE_MS);
+    if ((await poslednjaPorukaKupca(userId, razgovorId)) !== opcije.porukaId) return { status: "preskoceno", razlog: "novija_poruka" };
+  }
+
+  // 2) Brava: jedan razgovor obrađuje jedan poziv.
+  let kljuc: string | null = null;
+  const cekajDo = Date.now() + CEKANJE_BRAVE_MS;
+  while (!(kljuc = await zakljucajRazgovor(userId, razgovorId))) {
+    if (Date.now() > cekajDo) return { status: "preskoceno", razlog: "zauzeto" };
+    await pauza(1000);
+  }
+
+  try {
+    // Dok smo čekali bravu mogla je da stigne novija poruka: nju obrađuje njen poziv.
+    if (opcije.porukaId && (await poslednjaPorukaKupca(userId, razgovorId)) !== opcije.porukaId) {
+      return { status: "preskoceno", razlog: "novija_poruka" };
+    }
+    return await obradiZakljucan(userId, razgovorId, opcije);
+  } finally {
+    await otkljucajRazgovor(userId, razgovorId, kljuc).catch(() => console.error("[asistent] brava nije otključana"));
+  }
+}
+
+async function obradiZakljucan(userId: string, razgovorId: string, opcije: OpcijeObrade): Promise<IshodObrade> {
+  const sada = new Date();
+  const [razgovor, sacuvana, biznis] = await Promise.all([
+    razgovorKorisnice(userId, razgovorId),
+    podesavanjaAkoPostoje(userId),
+    postavkeBiznisa(userId),
+  ]);
+  if (!razgovor) return { status: "preskoceno", razlog: "nema_razgovora" };
+  if (!sacuvana) return { status: "preskoceno", razlog: "nema_podesavanja" };
+  // Brojač troška i budžet su uvek pravi, i u probi.
+  const podesavanja: AsistentPodesavanja = {
+    ...sacuvana,
+    ...opcije.proba?.podesavanja,
+    mesecni_budzet_usd: sacuvana.mesecni_budzet_usd,
+    potroseno_usd: sacuvana.potroseno_usd,
+    potroseno_mesec: sacuvana.potroseno_mesec,
+  };
+  const test = razgovor.kanal === "web_test";
+
+  // 3) Da li asistent sme da odgovori?
+  const odluka = odlukaOObradi({ kanal: razgovor.kanal, podesavanja, rezim: razgovor.rezim, rezim_do: razgovor.rezim_do, sada });
+  if (!odluka.odgovori) {
+    // U test chatu se vidi ZAŠTO asistent ćuti; pravi kupac ne dobija ništa.
+    const objasnjenje = PORUKE_CUTANJA[odluka.razlog];
+    if (test && objasnjenje) await upisiPoruku(userId, razgovorId, { smer: "sistem", tekst: objasnjenje });
+    return { status: "preskoceno", razlog: odluka.razlog };
+  }
+  if (odluka.vratiNaBot) {
+    await izmeniRazgovor(userId, razgovorId, { rezim: "bot", rezim_do: null });
+    razgovor.rezim = "bot";
+    razgovor.rezim_do = null;
+  }
+
+  // 4) Prepiska.
+  const istorija = await poslednjePoruke(userId, razgovorId, PORUKA_U_ISTORIJI);
+  const zaModel = porukeZaModel(istorija);
+  if (!zaModel) return { status: "preskoceno", razlog: "nema_poruke" };
+
+  // Slike koje je kupac poslao idu u podatke porudžbine (pa u nacrt) bez modela.
+  const slike = [...new Set([...(razgovor.prikupljeno.prilozi ?? []), ...istorija.filter((p) => p.smer === "kupac").flatMap((p) => p.prilozi)])];
+  if (slike.length !== (razgovor.prikupljeno.prilozi ?? []).length) {
+    razgovor.prikupljeno = { ...razgovor.prikupljeno, prilozi: slike };
+    await izmeniRazgovor(userId, razgovorId, { prikupljeno: razgovor.prikupljeno });
+  }
+
+  const danas = danasBeograd(sada);
+  const [nacrt, zauzeto] = await Promise.all([
+    nacrtNaCekanju(userId, razgovorId),
+    opcije.proba?.zauzeto ??
+      (podesavanja.kapacitet_dnevno > 0 ? zauzetostPoDanima(userId, danas, dodajDane(danas, 365 + DANA_PRETRAGE)) : {}),
+  ]);
+
+  const k: KontekstAlata = {
+    userId,
+    razgovor,
+    podesavanja,
+    besplatna_dostava_od: biznis.besplatna_dostava_od,
+    zauzeto,
+    sada,
+    test,
+    nacrtPoslat: nacrt != null,
+    nacrtId: null,
+    predato: null,
+  };
+  const provera = proveriPrikupljeno(razgovor.prikupljeno, {
+    katalog: podesavanja.katalog,
+    gradovi_dostave: podesavanja.gradovi_dostave,
+    min_dana_unapred: podesavanja.min_dana_unapred,
+    kapacitet_dnevno: podesavanja.kapacitet_dnevno,
+    danas,
+    zauzeto,
+    besplatna_dostava_od: biznis.besplatna_dostava_od,
+  });
+  const sistem = sistemskiPrompt({
+    nazivBiznisa: biznis.naziv_biznisa,
+    podesavanja,
+    sada,
+    stanje: { provera, nacrtPoslat: k.nacrtPoslat, rokPotvrde: rokPotvrde(podesavanja, sada), imaSliku: slike.length > 0 },
+  });
+
+  // 5) Model + alati, sa ukupnim rokom.
+  const racun = { potrosnja: { ...BEZ_POTROSNJE }, usd: 0 };
+  const koraci: Korak[] = [];
+  const prekid = new AbortController();
+  const sat = setTimeout(() => prekid.abort(), ROK_MS);
+  let ishod: IshodObrade;
+  try {
+    const { tekst } = await petlja(sistem, zaModel, k, racun, koraci, prekid.signal);
+    const poslato = await opcije.posalji?.(razgovor, tekst);
+    const poruka = await upisiPoruku(userId, razgovorId, {
+      smer: "bot",
+      tekst,
+      mid: poslato?.mid,
+      tokeni_ulaz: racun.potrosnja.ulaz,
+      tokeni_izlaz: racun.potrosnja.izlaz,
+      tokeni_kes: racun.potrosnja.kes_citanje,
+      trosak_usd: racun.usd,
+    });
+    ishod = { status: "odgovoreno", poruka, koraci, trosak_usd: racun.usd, nacrtId: k.nacrtId, predato: k.predato };
+    if (k.predato && !test) {
+      await obavesti(userId, { title: "Asistent ti je predao razgovor", body: k.predato, url: "/asistent", tag: `asistent-predaja-${razgovorId}` });
+    }
+  } catch (e) {
+    // 6) Fallback: kupac jednom dobija neutralnu poruku, razgovor ide vlasnici.
+    const greska = opisGreske(e, prekid.signal.aborted);
+    console.error(`[asistent] obrada nije uspela: ${greska}`);
+    ishod = { status: "greska", greska, poruka: null, koraci, trosak_usd: racun.usd };
+    try {
+      const poslato = await opcije.posalji?.(razgovor, FALLBACK_PORUKA);
+      ishod.poruka = await upisiPoruku(userId, razgovorId, {
+        smer: "bot",
+        tekst: FALLBACK_PORUKA,
+        mid: poslato?.mid,
+        tokeni_ulaz: racun.potrosnja.ulaz,
+        tokeni_izlaz: racun.potrosnja.izlaz,
+        tokeni_kes: racun.potrosnja.kes_citanje,
+        trosak_usd: racun.usd,
+        greska,
+      });
+      await izmeniRazgovor(userId, razgovorId, { rezim: "ruzica", rezim_do: null });
+      await upisiPoruku(userId, razgovorId, { smer: "sistem", tekst: `Asistent nije uspeo da odgovori (${greska}). Razgovor je predat vlasnici.` });
+      if (!test) {
+        await obavesti(userId, { title: "Asistent nije uspeo da odgovori", body: `Kupac čeka odgovor. (${greska})`, url: "/asistent", tag: `asistent-greska-${razgovorId}` });
+      }
+    } catch {
+      console.error("[asistent] ni fallback nije upisan");
+    }
+  } finally {
+    clearTimeout(sat);
+  }
+
+  // 7) Trošak u mesečni brojač + obaveštenje kad se pređe prag budžeta.
+  try {
+    const brojac = await upisiTrosak(userId, racun.usd, tekuciMesec(sada));
+    for (const prag of brojac ? predjeniPragovi(brojac.pre, brojac.posle, podesavanja.mesecni_budzet_usd) : []) {
+      await obavesti(
+        userId,
+        prag === 100
+          ? { title: "Asistent je pauziran", body: "Mesečni budžet je potrošen. Do početka sledećeg meseca na poruke odgovaraš ručno.", url: "/asistent", tag: "asistent-budzet-100" }
+          : { title: "Asistent: 80% budžeta", body: "Potrošeno je 80% mesečnog budžeta asistenta.", url: "/asistent", tag: "asistent-budzet-80" }
+      );
+    }
+  } catch {
+    console.error("[asistent] trošak nije upisan");
+  }
+  return ishod;
+}

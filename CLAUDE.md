@@ -89,15 +89,34 @@ po korisnici u `app_settings`, UI na stranici Podešavanja (`TransportSettings`)
 
 ## AI asistent (u izradi — `docs/asistent-spec.md`)
 Asistent odgovara kupcima u Instagram DM-u i pravi NACRT porudžbine; potvrđuje samo vlasnica.
-Radi se po fazama F1–F5 iz spec-a. Urađeno: **F1 (šema + podešavanja)**.
+Radi se po fazama F1–F5 iz spec-a. Urađeno: **F1 (šema + podešavanja)**, **F2 (mozak + test chat + eval)**.
+Odstupanja od spec-a su u dodacima na kraju spec-a („odluke iz F1/F2“) — pročitaj ih pre sledeće faze.
 - Kolekcije: `asistent_podesavanja` (jedan red po korisnici), `ig_veze` (samo superuser),
   `razgovori`, `poruke`, `nacrti_porudzbina`. U `build_schema.py` su NA KRAJU — nova polja
   dodavati samo tamo (brojač `_fid` inače pomera ID-jeve postojećih polja).
-- `src/lib/asistent/`: `tipovi.ts` (tipovi + podrazumevane vrednosti), `validacija.ts` (čista
-  pravila, bez baze), `podesavanja.ts` (čitanje/čuvanje sa tokenom korisnice, `pbUser()`),
-  `db.ts` (pozadinski upiti preko `pbAdmin()` — SVAKI kroz `zaKorisnicu()`, tj. `user = {:uid}`).
+- **Dozvola:** red u `asistent_podesavanja` pravi samo superuser (seed/admin). Ko ima red, sme da
+  troši model; ostali vide obaveštenje na `/asistent`, a `/api/asistent/test` im vraća 403.
+- `src/lib/asistent/`:
+  - `tipovi.ts` (tipovi + podrazumevane vrednosti), `validacija.ts` (ČISTA pravila porudžbine:
+    katalog, minimumi, datumi, gradovi, cena, budžet, `odlukaOObradi` — bez baze i mreže),
+  - `podesavanja.ts` (čitanje/čuvanje sa tokenom korisnice, `pbUser()`),
+  - `db.ts` (pozadinski upiti preko `pbAdmin()` — SVAKI kroz `zaKorisnicu()`, tj. `user = {:uid}`),
+  - `alati.ts` (4 alata za model: `proveri_datum`, `sacuvaj_podatke`, `posalji_na_potvrdu`,
+    `predaj_vlasnici`), `prompt.ts` (3 bloka: pravila / biznis / danas; prva dva keširana),
+  - `mozak.ts` (`obradiRazgovor`: debounce, brava, petlja alata, rok 20 s, fallback, trošak),
+  - `trosak.ts` (`CENOVNIK` sa datumom provere — ažurirati kad se cene promene),
+  - `kanali/web.ts` (test chat; Instagram dolazi u F4).
+- Server je autoritet: model ne računa cene i ne vidi bazu; slobodan tekst kupca ne ulazi u
+  sistemski prompt. Statični prompt ne pominje ni biznis ni ime vlasnice (ime ide kroz `dodatna_pravila`).
 - Brojač troška (`potroseno_usd`, `potroseno_mesec`) piše samo server: PB pravila odbijaju
-  create/update sa korisničkim tokenom ako zahtev sadrži ta polja.
-- Ekran `/asistent` (za sada samo Podešavanja). Ulaz je kartica na `/podesavanja`, vidljiva
-  samo korisnici koja ima svoj red u `asistent_podesavanja` (ostale ne vide nedovršenu funkciju).
+  create/update sa korisničkim tokenom ako zahtev sadrži ta polja. Test chat troši isti budžet.
+- Nacrti iz test chata imaju `podaci.test = true`: ne zauzimaju kapacitet i NE SMEJU postati
+  porudžbina (F3 mora to da odbije). `posalji_na_potvrdu` još ne šalje push (F3).
+- Ekrani: `/asistent` (Podešavanja) i `/asistent/test` (proba, `TestChat`), API `/api/asistent/test`
+  (`pbUserVerified()` + provera reda). Ulaz je kartica na `/podesavanja`, vidljiva samo korisnici sa redom.
+- Env: `ANTHROPIC_API_KEY` (obavezan za model; čita se samo on), `ASISTENT_MODEL`
+  (podrazumevano `claude-haiku-5-5`), opciono `ASISTENT_EFFORT`.
+- `npm test` — unit testovi (`node --test`, fajlovi `*.test.ts`). `npm run asistent:eval` — 18 scenarija
+  kroz pravi model (troši kredit; traži `ASISTENT_EVAL_EMAIL`), piše `docs/asistent-eval-izvestaj.md`;
+  `-- --spisak` samo osvežava `docs/asistent-scenariji.md`.
 - Ružicin katalog i pravila: `pocketbase/seed_asistent_ruzica.py` (`--pregled` = bez pisanja).

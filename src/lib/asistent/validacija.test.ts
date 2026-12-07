@@ -1,0 +1,291 @@
+// Unit testovi pravila porudžbine (`npm test`). Bez baze i bez modela:
+// ova pravila su ono što sprečava asistenta da obeća pogrešnu cenu ili datum.
+import test from "node:test";
+import assert from "node:assert/strict";
+import type { KatalogStavka, PrikupljenaPolja } from "@/lib/asistent/tipovi";
+import {
+  bezKvacica,
+  danasBeograd,
+  danUNedelji,
+  datumZaKupca,
+  dodajDane,
+  jeDatum,
+  nacrtIzPrikupljenog,
+  nadjiGrad,
+  nadjiProizvod,
+  proveriDatum,
+  proveriPrikupljeno,
+  rokPotvrde,
+  spojiPrikupljeno,
+  uRadnomVremenu,
+  type PravilaPorudzbine,
+} from "@/lib/asistent/validacija";
+
+const st = (kategorija: string, naziv: string, cena: number, min: number, jedinica: "kg" | "box" = "kg", aktivan = true): KatalogStavka => ({
+  kategorija, naziv, cena_po_kg: cena, min_kolicina: min, jedinica, aktivan,
+});
+
+const KATALOG: KatalogStavka[] = [
+  st("Klasične torte", "Reforma", 2200, 2),
+  st("Klasične torte", "Porodična čokoladna torta", 2200, 2),
+  st("Klasične torte", "Rafaelo", 2200, 2),
+  st("Klasične torte", "Matilda torta", 2200, 2),
+  st("Premium torte", "Pistać Malina", 2500, 2),
+  st("Raw torte", "Pistać Malina", 3000, 2),
+  st("Raw torte", "Čoko Oranž", 3000, 2),
+  st("Sitni kolači", "Classic Box (1kg — 30 kom.)", 2200, 3),
+  st("Minjoni", "Čokoladni minjoni", 2200, 3),
+  st("Premium monoporcije", "Box 6 komada (miks premium ukusa)", 3000, 1, "box"),
+  st("Premium monoporcije", "Box 12 komada", 5500, 1, "box"),
+  st("Klasične torte", "Doboš (sakriven)", 2200, 2, "kg", false),
+];
+
+const PRAVILA: PravilaPorudzbine = {
+  katalog: KATALOG,
+  gradovi_dostave: ["Beograd", "Novi Sad", "Inđija"],
+  min_dana_unapred: 2,
+  kapacitet_dnevno: 0,
+  danas: "2026-12-07",
+  zauzeto: {},
+  besplatna_dostava_od: 15000,
+};
+
+const naziv = (r: ReturnType<typeof nadjiProizvod>) => (r.vrsta === "nadjen" ? `${r.stavka.kategorija}/${r.stavka.naziv}` : r.vrsta);
+
+test("bezKvacica: mala slova, bez dijakritike, đ → dj", () => {
+  assert.equal(bezKvacica("  Čoko-Oranž  "), "coko oranz");
+  assert.equal(bezKvacica("Inđija"), "indjija");
+  assert.equal(bezKvacica("ĆEVAP š Ž"), "cevap s z");
+});
+
+test("nadjiProizvod: tačan naziv, bez kvačica i u padežu", () => {
+  assert.equal(naziv(nadjiProizvod(KATALOG, "Reforma")), "Klasične torte/Reforma");
+  assert.equal(naziv(nadjiProizvod(KATALOG, "reformu")), "Klasične torte/Reforma");
+  assert.equal(naziv(nadjiProizvod(KATALOG, "reforma torta")), "Klasične torte/Reforma");
+  assert.equal(naziv(nadjiProizvod(KATALOG, "coko oranz")), "Raw torte/Čoko Oranž");
+  assert.equal(naziv(nadjiProizvod(KATALOG, "matildu")), "Klasične torte/Matilda torta");
+});
+
+test("nadjiProizvod: greška u kucanju", () => {
+  assert.equal(naziv(nadjiProizvod(KATALOG, "raffaello")), "Klasične torte/Rafaelo");
+  assert.equal(naziv(nadjiProizvod(KATALOG, "rafaelo tortu")), "Klasične torte/Rafaelo");
+});
+
+test("nadjiProizvod: opšta reč presuđuje između sličnih", () => {
+  assert.equal(naziv(nadjiProizvod(KATALOG, "čokoladna torta")), "Klasične torte/Porodična čokoladna torta");
+  assert.equal(naziv(nadjiProizvod(KATALOG, "čokoladne minjone")), "Minjoni/Čokoladni minjoni");
+});
+
+test("nadjiProizvod: isti naziv u dve kategorije je nejasan dok se ne kaže kategorija", () => {
+  const r = nadjiProizvod(KATALOG, "Pistać Malina");
+  assert.equal(r.vrsta, "nejasno");
+  assert.equal(r.vrsta === "nejasno" && r.predlozi.length, 2);
+  assert.equal(naziv(nadjiProizvod(KATALOG, "Pistać Malina", "Raw torte")), "Raw torte/Pistać Malina");
+  assert.equal(naziv(nadjiProizvod(KATALOG, "raw pistać malina")), "Raw torte/Pistać Malina");
+  assert.equal(naziv(nadjiProizvod(KATALOG, "premium pistac malina")), "Premium torte/Pistać Malina");
+});
+
+test("nadjiProizvod: kutije se razlikuju po broju komada", () => {
+  assert.equal(naziv(nadjiProizvod(KATALOG, "box 12 komada")), "Premium monoporcije/Box 12 komada");
+  assert.equal(naziv(nadjiProizvod(KATALOG, "box 6 komada")), "Premium monoporcije/Box 6 komada (miks premium ukusa)");
+});
+
+test("nadjiProizvod: čega nema, nema — i sakriven proizvod se ne nudi", () => {
+  assert.equal(nadjiProizvod(KATALOG, "torta od maka").vrsta, "nema");
+  assert.equal(nadjiProizvod(KATALOG, "torta").vrsta, "nema");
+  assert.equal(nadjiProizvod(KATALOG, "").vrsta, "nema");
+  assert.equal(nadjiProizvod(KATALOG, "Doboš").vrsta, "nema");
+});
+
+test("datumi: ispravnost, sabiranje, dan u nedelji", () => {
+  assert.equal(jeDatum("2026-12-24"), true);
+  assert.equal(jeDatum("2026-02-30"), false);
+  assert.equal(jeDatum("24.12.2026"), false);
+  assert.equal(jeDatum(20261224), false);
+  assert.equal(dodajDane("2026-12-30", 3), "2027-01-02");
+  assert.equal(danUNedelji("2026-12-07"), "ponedeljak");
+  assert.equal(datumZaKupca("2026-12-07"), "7.12.2026.");
+});
+
+test("danasBeograd: dan se menja u ponoć po Beogradu, ne po UTC", () => {
+  assert.equal(danasBeograd(new Date("2026-12-07T22:59:00Z")), "2026-12-07");
+  assert.equal(danasBeograd(new Date("2026-12-07T23:01:00Z")), "2026-12-08"); // zimi je Beograd UTC+1
+  assert.equal(danasBeograd(new Date("2026-07-01T22:30:00Z")), "2026-07-02"); // leti UTC+2
+});
+
+test("proveriDatum: rok unapred", () => {
+  const p = { danas: "2026-12-07", min_dana_unapred: 2, kapacitet_dnevno: 0, zauzeto: {} };
+  assert.deepEqual(proveriDatum("2026-12-06", p), { ok: false, razlog: "prosao", najraniji_moguci: "2026-12-09" });
+  assert.deepEqual(proveriDatum("2026-12-07", p), { ok: false, razlog: "prerano", najraniji_moguci: "2026-12-09" });
+  assert.deepEqual(proveriDatum("2026-12-08", p), { ok: false, razlog: "prerano", najraniji_moguci: "2026-12-09" });
+  assert.deepEqual(proveriDatum("2026-12-09", p), { ok: true, najraniji_moguci: "2026-12-09" });
+  assert.equal(proveriDatum("sutra", p).razlog, "neispravan");
+  assert.equal(proveriDatum(undefined, p).ok, false);
+  // bez roka (0 dana) može i za danas
+  assert.equal(proveriDatum("2026-12-07", { ...p, min_dana_unapred: 0 }).ok, true);
+});
+
+test("proveriDatum: kapacitet — pun, gusto, slobodno", () => {
+  const p = { danas: "2026-12-07", min_dana_unapred: 2, kapacitet_dnevno: 4, zauzeto: { "2026-12-09": 4, "2026-12-10": 4, "2026-12-11": 3, "2026-12-12": 1 } };
+  assert.deepEqual(proveriDatum("2026-12-09", p), { ok: false, razlog: "pun", najraniji_moguci: "2026-12-11", sledeci_slobodan: "2026-12-11" });
+  assert.deepEqual(proveriDatum("2026-12-11", p), { ok: true, razlog: "gusto", najraniji_moguci: "2026-12-11" });
+  assert.deepEqual(proveriDatum("2026-12-12", p), { ok: true, najraniji_moguci: "2026-12-11" });
+  // kapacitet 0 = ne proverava se, ma koliko bilo zauzeto
+  assert.equal(proveriDatum("2026-12-09", { ...p, kapacitet_dnevno: 0 }).ok, true);
+});
+
+test("proveriDatum: rezultat nikad ne sadrži brojeve zauzetosti", () => {
+  const r = proveriDatum("2026-12-09", { danas: "2026-12-07", min_dana_unapred: 2, kapacitet_dnevno: 4, zauzeto: { "2026-12-09": 4 } });
+  assert.deepEqual(Object.keys(r).sort(), ["najraniji_moguci", "ok", "razlog", "sledeci_slobodan"]);
+});
+
+test("radno vreme i rok potvrde (Beograd)", () => {
+  const rv = { radno_od: "08:00", radno_do: "20:00" };
+  const u = (iso: string) => new Date(iso); // decembar: Beograd = UTC+1
+  assert.equal(uRadnomVremenu(rv, u("2026-12-07T09:00:00Z")), true); // 10:00
+  assert.equal(uRadnomVremenu(rv, u("2026-12-07T06:59:00Z")), false); // 07:59
+  assert.equal(uRadnomVremenu(rv, u("2026-12-07T19:00:00Z")), false); // 20:00
+  assert.equal(rokPotvrde(rv, u("2026-12-07T09:00:00Z")), "danas do 20h");
+  assert.equal(rokPotvrde(rv, u("2026-12-07T05:00:00Z")), "danas do 20h"); // 06:00, pre otvaranja
+  assert.equal(rokPotvrde(rv, u("2026-12-07T20:30:00Z")), "sutra ujutru"); // 21:30
+  assert.equal(rokPotvrde({ radno_od: "08:00", radno_do: "16:30" }, u("2026-12-07T09:00:00Z")), "danas do 16:30h");
+  // preko ponoći
+  const nocu = { radno_od: "20:00", radno_do: "02:00" };
+  assert.equal(uRadnomVremenu(nocu, u("2026-12-07T23:30:00Z")), true); // 00:30
+  assert.equal(uRadnomVremenu(nocu, u("2026-12-07T11:00:00Z")), false); // 12:00
+});
+
+test("nadjiGrad: bez obzira na slova i kvačice, vraća naziv iz podešavanja", () => {
+  assert.equal(nadjiGrad(PRAVILA.gradovi_dostave, "novi sad"), "Novi Sad");
+  assert.equal(nadjiGrad(PRAVILA.gradovi_dostave, "INDJIJA"), "Inđija");
+  assert.equal(nadjiGrad(PRAVILA.gradovi_dostave, "Niš"), null);
+  assert.equal(nadjiGrad([], "Beograd"), null);
+});
+
+test("spojiPrikupljeno: dopunjava, ne briše ono što nije poslato", () => {
+  let p: PrikupljenaPolja = { stavke: [] };
+  p = spojiPrikupljeno(p, { stavke: [{ naziv: "Reforma", kolicina: "2,5", jedinica: "kg" }] });
+  p = spojiPrikupljeno(p, { ime: " Mina ", telefon: "064 123 4567" });
+  p = spojiPrikupljeno(p, { datum_isporuke: "2026-12-12", nacin: "preuzimanje" });
+  assert.deepEqual(p, {
+    stavke: [{ naziv: "Reforma", kolicina: 2.5, jedinica: "kg" }],
+    ime: "Mina", telefon: "064 123 4567", datum_isporuke: "2026-12-12", nacin: "preuzimanje",
+  });
+  // prazan tekst briše polje; nova lista stavki zamenjuje staru
+  p = spojiPrikupljeno(p, { ime: "", stavke: [{ naziv: "Rafaelo", kolicina: 2 }, { kolicina: 3 }, "nešto"] });
+  assert.equal(p.ime, undefined);
+  assert.deepEqual(p.stavke, [{ naziv: "Rafaelo", kolicina: 2, jedinica: "kg" }]);
+  // nepoznat način se ignoriše
+  assert.equal(spojiPrikupljeno(p, { nacin: "kurir" }).nacin, "preuzimanje");
+});
+
+const puna: PrikupljenaPolja = {
+  stavke: [{ naziv: "reformu", kolicina: 2, jedinica: "kg" }],
+  datum_isporuke: "2026-12-12", nacin: "dostava", grad: "novi sad", adresa: "Bulevar 5",
+  ime: "Mina", telefon: "064 123 4567",
+};
+
+test("proveriPrikupljeno: potpuna porudžbina — ništa ne fali, sve dovedeno u red", () => {
+  const r = proveriPrikupljeno(puna, PRAVILA);
+  assert.deepEqual(r.fali, []);
+  assert.equal(r.okvirna_cena, 4400);
+  assert.equal(r.besplatna_dostava, false);
+  assert.deepEqual(r.prikupljeno.stavke, [{ naziv: "Reforma", kategorija: "Klasične torte", kolicina: 2, jedinica: "kg" }]);
+  assert.equal(r.prikupljeno.grad, "Novi Sad");
+  assert.equal(r.prikupljeno.telefon, "+381641234567");
+});
+
+test("proveriPrikupljeno: prazan razgovor — fali sve obavezno", () => {
+  const r = proveriPrikupljeno({ stavke: [] }, PRAVILA);
+  assert.deepEqual(r.fali.map((f) => f.polje), ["stavke", "datum_isporuke", "nacin", "ime", "telefon"]);
+  assert.equal(r.okvirna_cena, null);
+});
+
+test("proveriPrikupljeno: količina ispod minimuma blokira i kaže minimum", () => {
+  const r = proveriPrikupljeno({ ...puna, stavke: [{ naziv: "Classic Box", kolicina: 1, jedinica: "kg" }] }, PRAVILA);
+  assert.equal(r.fali.length, 1);
+  assert.equal(r.fali[0].polje, "stavke");
+  assert.match(r.fali[0].razlog, /najmanja porudžbina je 3 kg/);
+  assert.equal(r.okvirna_cena, null);
+});
+
+test("proveriPrikupljeno: proizvod kog nema i nejasan proizvod", () => {
+  const nema = proveriPrikupljeno({ ...puna, stavke: [{ naziv: "torta od maka", kolicina: 2, jedinica: "kg" }] }, PRAVILA);
+  assert.match(nema.fali[0].razlog, /nije u katalogu/);
+  assert.deepEqual(nema.prikupljeno.stavke, []);
+  const nejasno = proveriPrikupljeno({ ...puna, stavke: [{ naziv: "Pistać Malina", kolicina: 2, jedinica: "kg" }] }, PRAVILA);
+  assert.match(nejasno.fali[0].razlog, /Premium torte/);
+  assert.match(nejasno.fali[0].razlog, /Raw torte/);
+});
+
+test("proveriPrikupljeno: grad van spiska → nudi se preuzimanje; preuzimanje ne traži grad ni adresu", () => {
+  const nis = proveriPrikupljeno({ ...puna, grad: "Niš" }, PRAVILA);
+  assert.deepEqual(nis.fali.map((f) => f.polje), ["grad"]);
+  assert.match(nis.fali[0].razlog, /lično preuzimanje/);
+  const preuz = proveriPrikupljeno({ ...puna, nacin: "preuzimanje", grad: undefined, adresa: undefined }, PRAVILA);
+  assert.deepEqual(preuz.fali, []);
+});
+
+test("proveriPrikupljeno: datum prerano i pun dan", () => {
+  const prerano = proveriPrikupljeno({ ...puna, datum_isporuke: "2026-12-08" }, PRAVILA);
+  assert.deepEqual(prerano.fali.map((f) => f.polje), ["datum_isporuke"]);
+  assert.match(prerano.fali[0].razlog, /2026-12-09/);
+  const pun = proveriPrikupljeno(puna, { ...PRAVILA, kapacitet_dnevno: 2, zauzeto: { "2026-12-12": 2 } });
+  assert.match(pun.fali[0].razlog, /popunjen/);
+  assert.match(pun.fali[0].razlog, /2026-12-13/);
+  assert.doesNotMatch(JSON.stringify(pun), /"zauzeto"/);
+});
+
+test("proveriPrikupljeno: neispravan telefon", () => {
+  const r = proveriPrikupljeno({ ...puna, telefon: "123" }, PRAVILA);
+  assert.deepEqual(r.fali.map((f) => f.polje), ["telefon"]);
+});
+
+test("proveriPrikupljeno: cena je iz kataloga; kutije po komadu; besplatna dostava od praga", () => {
+  const r = proveriPrikupljeno({
+    ...puna,
+    stavke: [
+      { naziv: "Pistać Malina", kategorija: "Raw torte", kolicina: 3, jedinica: "kg" }, // 9000
+      { naziv: "Box 12 komada", kolicina: 2, jedinica: "kg" }, // jedinica se uzima iz kataloga: 2 × 5500
+    ],
+  }, PRAVILA);
+  assert.deepEqual(r.fali, []);
+  assert.equal(r.okvirna_cena, 20000);
+  assert.equal(r.besplatna_dostava, true);
+  assert.equal(r.prikupljeno.stavke[1].jedinica, "box");
+  // lično preuzimanje: nema dostave, pa ni „besplatne dostave“
+  assert.equal(proveriPrikupljeno({ ...puna, nacin: "preuzimanje", stavke: [{ naziv: "Reforma", kolicina: 8, jedinica: "kg" }] }, PRAVILA).besplatna_dostava, false);
+});
+
+test("proveriPrikupljeno: upozorenja za veliku porudžbinu i alergije (ne blokiraju)", () => {
+  const r = proveriPrikupljeno({ ...puna, stavke: [{ naziv: "Reforma", kolicina: 6, jedinica: "kg" }], alergije: "orasi" }, PRAVILA);
+  assert.deepEqual(r.fali, []);
+  assert.equal(r.upozorenja.length, 2);
+});
+
+test("nacrtIzPrikupljenog: oblik OrderInput, cene iz kataloga", () => {
+  const r = proveriPrikupljeno({
+    ...puna, natpis: "Srećan rođendan", napomena: "bez sveća",
+    stavke: [{ naziv: "Reforma", kolicina: 2, jedinica: "kg" }, { naziv: "Box 12 komada", kolicina: 2, jedinica: "box" }],
+  }, PRAVILA);
+  const n = nacrtIzPrikupljenog(r.prikupljeno, KATALOG, "2026-12-07");
+  assert.equal(n.kupac_ime, "Mina");
+  assert.equal(n.kupac_telefon, "+381641234567");
+  assert.equal(n.datum_porudzbine, "2026-12-07");
+  assert.equal(n.datum_isporuke, "2026-12-12");
+  assert.equal(n.status, "primljena");
+  assert.equal(n.licno_preuzimanje, false);
+  assert.equal(n.grad, "Novi Sad");
+  assert.equal(n.proizvod, "Reforma, Box 12 komada × 2");
+  assert.deepEqual(n.items, [
+    { naziv: "Reforma", tezina_kg: 2, cena_po_kg: 2200, total: 4400 },
+    { naziv: "Box 12 komada × 2", tezina_kg: null, cena_po_kg: null, total: 11000 },
+  ]);
+  assert.equal(n.total, 15400);
+  assert.equal(n.napomena, "Natpis: Srećan rođendan\nbez sveća");
+  // preuzimanje: bez adrese i grada
+  const pre = nacrtIzPrikupljenog({ ...r.prikupljeno, nacin: "preuzimanje" }, KATALOG, "2026-12-07");
+  assert.equal(pre.licno_preuzimanje, true);
+  assert.equal(pre.grad, null);
+  assert.equal(pre.adresa, null);
+});

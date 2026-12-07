@@ -422,3 +422,77 @@ Razlike i praznine koje treba imati u vidu:
 - **`ig_veze.access_token` je `hidden`, ali superuser klijent ga dobija u odgovoru.** Zato svaki upit
   nad `ig_veze` čiji rezultat ide dalje od servera mora da navede `fields` bez tokena (kao
   `igVezaStatus()` u `db.ts`). Važi za F4.
+
+## Dodatak: odluke iz F2 (mozak + test chat + eval)
+
+Šta je urađeno drugačije ili preciznije nego što piše iznad, i zašto.
+
+**Nazivi i tekstovi (pravilo „ne zakucavaj Ružicu“ + rodno neutralna kopija)**
+
+- Alat se zove **`predaj_vlasnici`** (u §3 i §7 piše `predaj_ruzici`). Kod ne sme da zakuca jednu korisnicu.
+- Statični deo prompta (`PRAVILA` u `prompt.ts`) govori „vlasnica“ i ne sadrži ni naziv biznisa ni ime. Ime dolazi iz
+  `dodatna_pravila` — Ružicin seed sada upisuje „Vlasnica se zove Ružica…“, pa je asistent i dalje pominje po imenu.
+- Fallback poruka je neutralna: „Hvala na poruci 💜 Odgovorićemo vam lično uskoro.“ (u §4 je sa imenom).
+
+**Ko sme da koristi asistenta**
+
+- `asistent_podesavanja` **pravi samo superuser** (Create rule = prazno). „Ima svoj red“ = dozvola da nalog troši model.
+  Bez toga bi svaka registrovana korisnica (i trial) mogla da otvori test chat i troši zajednički API ključ.
+  `sacuvajAsistentPodesavanja()` zato više ne pravi red; `/asistent` bez reda prikazuje obaveštenje.
+- **Posle merge-a:** ponovo uvesti `pocketbase/pb_schema.json` (Merge uključen) i pokrenuti seed sa `FORCE` zbog reda o imenu.
+
+**Model i poziv**
+
+- Podrazumevani model je `claude-haiku-5-5` (`ASISTENT_MODEL` ga menja). Opciono `ASISTENT_EFFORT` (low/medium/high…).
+- API ključ se čita samo iz `ANTHROPIC_API_KEY` i prosleđuje SDK-u izričito; bez njega se poziv odbija
+  (SDK bi inače potražio lokalne profile na mašini).
+- Alati nisu `strict`: ulaz ionako proverava server (`validacija.ts`), a model dobija jasnu grešku ako pogreši.
+- Najviše 5 krugova alata; šesti poziv ide sa `tool_choice: none`, pa model mora da odgovori tekstom.
+- Rok 20 s po poruci, jedan ponovni pokušaj SDK-a. `refusal`, `max_tokens` i svaki drugi neuspeh idu na fallback.
+- Slike kupca se **ne šalju modelu**: u istoriju ide samo oznaka „[Kupac je poslao sliku]“, a URL u `prikupljeno.prilozi`.
+- Keš: blok 1 (pravila, isti za sve) i blok 2 (biznis + katalog) su keširani; blok 3 (današnji datum, kalendar za 21 dan i
+  stanje razgovora) nije. U blok 3 ulazi samo stanje koje je server proverio — slobodan tekst kupca nikad ne ulazi u sistemski prompt.
+
+**Debounce i brava**
+
+- Debounce 4 s (test chat 1,5 s): obrađuje se samo poslednja poruka kupca, pa tri poruke zaredom daju jedan odgovor.
+- Brava je optimistička preko `razgovori.obrada_od` (upis svog vremena, kratko čekanje, ponovno čitanje); zastareva posle 60 s.
+
+**Budžet (§8)**
+
+- Budžet se proverava na početku svake obrade. Na 100% asistent ćuti zato što provera to kaže — `rezim` razgovora se ne
+  prepisuje, pa 1. u mesecu sve samo nastavi. Budžet 0 znači „ne troši“.
+- Push na 80% i 100% ide vlasnici naloga. Push „Igoru“ nije urađen: kod ne zna ko je Igor bez zakucavanja naloga, a tvrdi limit
+  je spend limit u Console-u.
+- Test chat troši isti mesečni budžet (i poštuje ga). Uključen/isključen i radno vreme se u test chatu ne gledaju.
+- Cene su u `CENOVNIK` (`trosak.ts`) sa datumom provere i linkom. Nepoznat model se računa po najskupljem poznatom.
+
+**Nacrti i kapacitet**
+
+- `posalji_na_potvrdu` u F2 pravi nacrt **bez push-a** (push dolazi u F3). Drugi poziv vraća „već poslato“.
+- Nacrt iz test chata nosi `podaci.test = true`: prikazuje se kao TEST, ne zauzima mesto u kapacitetu i **ne sme postati
+  porudžbina**. F3 mora da odbije potvrdu takvog nacrta.
+- Kapacitet dana = porudžbine + nacrti na čekanju koji nisu iz test chata. Kupcu se brojevi ne otkrivaju.
+- Posle slanja na potvrdu `sacuvaj_podatke` vraća grešku; izmene idu kroz `predaj_vlasnici`.
+- Posle predaje (i posle fallback-a) razgovor je u režimu `ruzica` i bot ćuti; u `poruke` se upisuje `sistem` red sa razlogom.
+
+**Test chat**
+
+- `/api/asistent/test` proverava token (`pbUserVerified()`) i da nalog ima red podešavanja (inače 403). Bez
+  `ANTHROPIC_API_KEY` vraća 503, a ekran to jasno kaže.
+- Tragovi alata se vraćaju ekranu u odgovoru (`ishod.koraci`), ali se ne čuvaju u bazi.
+- Ruta ne proverava blokiran nalog / istekao trial posebno (kao ni ostale API rute); stranica `/asistent/test` proverava kroz `pbUser()`.
+
+**Testovi i eval (§7)**
+
+- Test runner je ugrađeni `node --test` (Node 24, bez novih zavisnosti): `npm test`. Loader `scripts/ts-alias.mjs` rešava `@/`.
+- Scenariji žive u `scripts/asistent-eval.ts`; `docs/asistent-scenariji.md` se iz njih generiše (`npm run asistent:eval -- --spisak`).
+- Izveštaj se piše u `docs/asistent-eval-izvestaj.md` (u §7 piše `eval-izvestaj.md`). Skripta traži `ASISTENT_EVAL_EMAIL`
+  (nalog sa podešenim asistentom), pravi razgovore `eval-<n>` i briše ih za sobom.
+- **Prvi izveštaj još nije napravljen**: u okruženju gde je F2 rađen nije bilo `ANTHROPIC_API_KEY`. Mehanika je proverena
+  na lokalnom PocketBase-u sa lažnim modelom (alati, nacrt, kapacitet, debounce, brava, fallback, rok, budžet, izolacija
+  korisnica), ali **ponašanje i ton pravog modela nisu provereni**. Pre F4 pokrenuti `npm run asistent:eval` i doterati prompt.
+
+**Otvoreno za Ružicu**
+
+- Smernica „oko 1 kg torte na 8–10 osoba“ u promptu (scenario 18) — potvrditi ili ispraviti.

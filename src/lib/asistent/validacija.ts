@@ -1,17 +1,25 @@
 // Poslovna pravila asistenta — čist kod bez pristupa bazi (izomorfan modul).
 //
-// F1: samo čišćenje unosa sa ekrana Podešavanja (katalog, gradovi, radno vreme).
-// F2 ovde dodaje pravila porudžbine: minimum, 48h, gradovi, obavezna polja,
-// okvirna cena (docs/asistent-spec.md §3).
+// Dva dela:
+//  1. čišćenje unosa sa ekrana Podešavanja (katalog, gradovi, radno vreme);
+//  2. pravila porudžbine koja koriste alati asistenta (docs/asistent-spec.md §3):
+//     proizvod iz kataloga, minimum, datum (rok i kapacitet), grad, obavezna
+//     polja, okvirna cena. Model ove provere NE radi — dobija samo rezultat.
 
 import { KorisnickaGreska } from "@/lib/greske";
+import { normalizePhone } from "@/lib/telefon";
 import {
   DEFAULT_ASISTENT_PODESAVANJA,
   type AsistentPodesavanja,
   type AsistentPodesavanjaUnos,
   type Jedinica,
+  type Kanal,
   type KatalogStavka,
+  type NacrtPodaci,
+  type PrikupljenaPolja,
+  type PrikupljenaStavka,
   type RezimRada,
+  type RezimRazgovora,
   type SirovUnosPodesavanja,
 } from "@/lib/asistent/tipovi";
 
@@ -240,4 +248,501 @@ export function tekuciMesec(sada: Date = new Date()): string {
 // Koliko je potrošeno u TEKUĆEM mesecu (brojač iz prošlog meseca se ne računa).
 export function potrosenoOvogMeseca(p: Pick<AsistentPodesavanja, "potroseno_usd" | "potroseno_mesec">, sada: Date = new Date()): number {
   return p.potroseno_mesec === tekuciMesec(sada) ? p.potroseno_usd : 0;
+}
+
+// ── Da li asistent uopšte odgovara ─────────────────────────────────
+
+export type RazlogCutanja = "iskljucen" | "rezim" | "budzet" | "radno_vreme";
+
+export type OdlukaOObradi =
+  // vratiNaBot: privremeno preuzimanje je isteklo, razgovor se vraća asistentu
+  | { odgovori: true; vratiNaBot: boolean }
+  | { odgovori: false; razlog: RazlogCutanja };
+
+// PocketBase datum ("2026-12-07 10:00:00.000Z") ili ISO → milisekunde; NaN ako nije datum.
+export function trenutak(v: string | null | undefined): number {
+  return v ? Date.parse(v.replace(" ", "T")) : NaN;
+}
+
+// Sve provere pre poziva modela, na jednom mestu. Test chat (web_test) radi
+// i kad je asistent isključen i u svako doba dana — služi baš za probu pre
+// uključivanja — ali poštuje režim razgovora i budžet.
+export function odlukaOObradi(u: {
+  kanal: Kanal;
+  podesavanja: Pick<
+    AsistentPodesavanja,
+    "ukljucen" | "rezim_rada" | "radno_od" | "radno_do" | "mesecni_budzet_usd" | "potroseno_usd" | "potroseno_mesec"
+  >;
+  rezim: RezimRazgovora;
+  rezim_do: string | null;
+  sada?: Date;
+}): OdlukaOObradi {
+  const sada = u.sada ?? new Date();
+  const p = u.podesavanja;
+  const uzivo = u.kanal !== "web_test";
+  if (uzivo && !p.ukljucen) return { odgovori: false, razlog: "iskljucen" };
+
+  let vratiNaBot = false;
+  if (u.rezim !== "bot") {
+    const istice = trenutak(u.rezim_do);
+    if (!(istice <= sada.getTime())) return { odgovori: false, razlog: "rezim" };
+    vratiNaBot = true;
+  }
+  if (potrosenoOvogMeseca(p, sada) >= p.mesecni_budzet_usd) return { odgovori: false, razlog: "budzet" };
+  if (uzivo && p.rezim_rada === "van_radnog_vremena" && uRadnomVremenu(p, sada)) {
+    return { odgovori: false, razlog: "radno_vreme" };
+  }
+  return { odgovori: true, vratiNaBot };
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// PRAVILA PORUDŽBINE (alati asistenta)
+// ═══════════════════════════════════════════════════════════════════
+
+// ── Poređenje teksta ───────────────────────────────────────────────
+// Kupci pišu bez kvačica i u padežima („cokoladnu tortu“), pa se poredi
+// oblik bez dijakritike, malim slovima, samo slova i cifre.
+export function bezKvacica(v: string): string {
+  return v
+    .toLowerCase()
+    .replace(/đ/g, "dj")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function reci(v: string): string[] {
+  const n = bezKvacica(v);
+  return n ? n.split(" ") : [];
+}
+
+// Reči koje ne razlikuju proizvode („torta“ ne kaže koja torta).
+const OPSTE_RECI = new Set([
+  "torta", "torte", "tortu", "torti", "tortica", "torticu",
+  "kolac", "kolaci", "kolace", "kolaca", "kolacic", "kolacici", "kolacice",
+  "kg", "kila", "kile", "kilo", "kilograma", "kom", "komad", "komada",
+  "jedna", "jednu", "jedan", "i", "sa", "od", "za",
+]);
+
+function razdaljina(a: string, b: string): number {
+  if (a === b) return 0;
+  const red = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let dijag = red[0];
+    red[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const gore = red[j];
+      red[j] = Math.min(red[j] + 1, red[j - 1] + 1, dijag + (a[i - 1] === b[j - 1] ? 0 : 1));
+      dijag = gore;
+    }
+  }
+  return red[b.length];
+}
+
+// Da li su dve reči „ista reč“: isti početak (padeži: reformu/reforma) ili
+// sitna greška u kucanju (rafaelo/raffaello).
+function istaRec(a: string, b: string): boolean {
+  if (a === b) return true;
+  const kraca = Math.min(a.length, b.length);
+  if (kraca < 3) return false;
+  let zajednicko = 0;
+  while (zajednicko < kraca && a[zajednicko] === b[zajednicko]) zajednicko++;
+  if (zajednicko >= 5 || (kraca >= 4 && zajednicko >= kraca - 1)) return true;
+  if (/\d/.test(a) || /\d/.test(b)) return false; // „6“ i „12“ nisu greška u kucanju
+  return razdaljina(a, b) <= (kraca <= 6 ? 1 : 2);
+}
+
+// ── Proizvod iz kataloga ───────────────────────────────────────────
+
+export type PronadjenProizvod =
+  | { vrsta: "nadjen"; stavka: KatalogStavka }
+  // više proizvoda odgovara — asistent treba da pita koji
+  | { vrsta: "nejasno"; predlozi: KatalogStavka[] }
+  // ništa slično u katalogu
+  | { vrsta: "nema" };
+
+// Traži AKTIVAN proizvod po nazivu koji je napisao kupac ili model.
+// `kategorija` je opciona pomoć kad isti naziv postoji u dve kategorije.
+export function nadjiProizvod(katalog: KatalogStavka[], naziv: string, kategorija?: string): PronadjenProizvod {
+  const aktivni = katalog.filter((k) => k.aktivan);
+  const trazeno = bezKvacica(naziv);
+  if (!trazeno) return { vrsta: "nema" };
+  const trazenaKat = kategorija ? bezKvacica(kategorija) : "";
+
+  const poKategoriji = (lista: KatalogStavka[]): KatalogStavka[] => {
+    if (!trazenaKat) return lista;
+    const uze = lista.filter((k) => bezKvacica(k.kategorija) === trazenaKat);
+    return uze.length ? uze : lista;
+  };
+
+  // 1) tačan naziv
+  const tacni = poKategoriji(aktivni.filter((k) => bezKvacica(k.naziv) === trazeno));
+  if (tacni.length === 1) return { vrsta: "nadjen", stavka: tacni[0] };
+  if (tacni.length > 1) return { vrsta: "nejasno", predlozi: tacni };
+
+  // 2) po rečima
+  const sveReci = [...reci(naziv), ...reci(kategorija ?? "")];
+  const bitne = sveReci.filter((r) => !OPSTE_RECI.has(r));
+  if (bitne.length === 0) return { vrsta: "nema" };
+
+  const ocene = aktivni
+    .map((k) => {
+      const reciProizvoda = [...reci(k.naziv), ...reci(k.kategorija)];
+      const ima = (r: string) => reciProizvoda.some((x) => istaRec(r, x));
+      const bitnih = bitne.filter(ima).length;
+      const svih = sveReci.filter(ima).length;
+      const pokrivenost = reci(k.naziv).filter((x) => sveReci.some((r) => istaRec(r, x))).length / Math.max(1, reci(k.naziv).length);
+      return { k, bitnih, svih, pokrivenost };
+    })
+    .filter((o) => o.bitnih > 0)
+    .sort((a, b) => b.bitnih - a.bitnih || b.svih - a.svih || b.pokrivenost - a.pokrivenost);
+
+  if (ocene.length === 0) return { vrsta: "nema" };
+  const [prva, druga] = ocene;
+  const isteOcene = druga && druga.bitnih === prva.bitnih && druga.svih === prva.svih && druga.pokrivenost === prva.pokrivenost;
+  if (prva.bitnih === bitne.length && !isteOcene) return { vrsta: "nadjen", stavka: prva.k };
+  return { vrsta: "nejasno", predlozi: ocene.slice(0, 4).map((o) => o.k) };
+}
+
+// ── Datumi (Europe/Belgrade, tekst YYYY-MM-DD) ─────────────────────
+
+const DATUM = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+export function jeDatum(v: unknown): v is string {
+  if (typeof v !== "string") return false;
+  const m = DATUM.exec(v);
+  if (!m) return false;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
+}
+
+// Današnji datum u Beogradu.
+export function danasBeograd(sada: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Belgrade", year: "numeric", month: "2-digit", day: "2-digit" }).format(sada);
+}
+
+// Vreme u Beogradu kao "HH:MM".
+export function vremeBeograd(sada: Date = new Date()): string {
+  const d = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Belgrade", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(sada);
+  return `${d.find((x) => x.type === "hour")?.value ?? "00"}:${d.find((x) => x.type === "minute")?.value ?? "00"}`;
+}
+
+export function dodajDane(datum: string, dana: number): string {
+  const m = DATUM.exec(datum);
+  if (!m) return datum;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + dana));
+  return d.toISOString().slice(0, 10);
+}
+
+const DANI = ["nedelja", "ponedeljak", "utorak", "sreda", "četvrtak", "petak", "subota"];
+
+export function danUNedelji(datum: string): string {
+  const m = DATUM.exec(datum);
+  if (!m) return "";
+  return DANI[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()];
+}
+
+// "2026-12-24" → "24.12.2026."
+export function datumZaKupca(datum: string): string {
+  const m = DATUM.exec(datum);
+  return m ? `${+m[3]}.${+m[2]}.${m[1]}.` : datum;
+}
+
+// Koliko dana unapred se traži slobodan termin.
+export const DANA_PRETRAGE = 60;
+
+export type RazlogDatuma = "neispravan" | "prosao" | "prerano" | "pun" | "gusto";
+
+export type ProveraDatuma = {
+  ok: boolean;
+  // ok=false: neispravan / prosao / prerano / pun. ok=true: bez razloga, ili
+  // "gusto" (termin je skoro popunjen — „još ima mesta“).
+  razlog?: RazlogDatuma;
+  najraniji_moguci: string | null; // prvi slobodan dan uopšte (null = nema ga u narednih 60 dana)
+  sledeci_slobodan?: string | null; // kad je traženi dan pun: prvi slobodan POSLE njega
+};
+
+export type PravilaDatuma = {
+  danas: string; // YYYY-MM-DD u Beogradu
+  min_dana_unapred: number;
+  kapacitet_dnevno: number; // 0 = bez ograničenja
+  zauzeto: Record<string, number>; // datum → broj porudžbina + nacrta na čekanju
+};
+
+function prviSlobodan(od: string, p: PravilaDatuma): string | null {
+  for (let i = 0; i <= DANA_PRETRAGE; i++) {
+    const d = dodajDane(od, i);
+    if (p.kapacitet_dnevno <= 0 || (p.zauzeto[d] ?? 0) < p.kapacitet_dnevno) return d;
+  }
+  return null;
+}
+
+// Da li porudžbina može za traženi datum. Brojevi (koliko je zauzeto) se
+// namerno ne vraćaju — kupac sme da čuje samo „slobodno / još ima mesta / popunjeno“.
+export function proveriDatum(datum: unknown, p: PravilaDatuma): ProveraDatuma {
+  const najranijiPoRoku = dodajDane(p.danas, Math.max(0, p.min_dana_unapred));
+  const najraniji_moguci = prviSlobodan(najranijiPoRoku, p);
+  if (!jeDatum(datum)) return { ok: false, razlog: "neispravan", najraniji_moguci };
+  if (datum < p.danas) return { ok: false, razlog: "prosao", najraniji_moguci };
+  if (datum < najranijiPoRoku) return { ok: false, razlog: "prerano", najraniji_moguci };
+  if (p.kapacitet_dnevno > 0) {
+    const zauzeto = p.zauzeto[datum] ?? 0;
+    if (zauzeto >= p.kapacitet_dnevno) {
+      return { ok: false, razlog: "pun", najraniji_moguci, sledeci_slobodan: prviSlobodan(dodajDane(datum, 1), p) };
+    }
+    if (zauzeto / p.kapacitet_dnevno >= 0.7) return { ok: true, razlog: "gusto", najraniji_moguci };
+  }
+  return { ok: true, najraniji_moguci };
+}
+
+// ── Radno vreme ────────────────────────────────────────────────────
+
+type RadnoVreme = Pick<AsistentPodesavanja, "radno_od" | "radno_do">;
+
+// Radi i za vreme preko ponoći (npr. 20:00–02:00).
+export function uRadnomVremenu(p: RadnoVreme, sada: Date = new Date()): boolean {
+  const t = vremeBeograd(sada);
+  return p.radno_od < p.radno_do ? t >= p.radno_od && t < p.radno_do : t >= p.radno_od || t < p.radno_do;
+}
+
+// Kada kupac može da očekuje potvrdu: do kraja današnjeg radnog vremena, ili sutra ujutru.
+export function rokPotvrde(p: RadnoVreme, sada: Date = new Date()): string {
+  const t = vremeBeograd(sada);
+  const doKraja = p.radno_od < p.radno_do ? t < p.radno_do : uRadnomVremenu(p, sada);
+  if (!doKraja) return "sutra ujutru";
+  const [h, m] = p.radno_do.split(":");
+  return `danas do ${+h}${m === "00" ? "" : `:${m}`}h`;
+}
+
+// ── Grad ───────────────────────────────────────────────────────────
+
+// Grad iz spiska gradova dostave (onako kako je upisan u podešavanjima), ili null.
+export function nadjiGrad(gradovi: string[], grad: string): string | null {
+  const t = bezKvacica(grad);
+  if (!t) return null;
+  return gradovi.find((g) => bezKvacica(g) === t) ?? null;
+}
+
+// ── Prikupljeni podaci ─────────────────────────────────────────────
+
+const MAX_STAVKI_PORUDZBINE = 20;
+// Preko ove količine porudžbinu preuzima vlasnica (pravilo iz prompta, §4).
+export const PRAG_VELIKE_PORUDZBINE_KG = 5;
+
+function kolicina(v: unknown): number | null {
+  const n = broj(v);
+  return n != null && n > 0 && n <= 1000 ? Math.round(n * 100) / 100 : null;
+}
+
+// Ono što alat `sacuvaj_podatke` dobije od modela: samo polja koja je kupac
+// upravo rekao. `stavke` (ako postoje) su KOMPLETNA lista i zamenjuju staru.
+export type DeloviPrikupljenog = {
+  stavke?: unknown;
+  datum_isporuke?: unknown;
+  vreme_isporuke?: unknown;
+  nacin?: unknown;
+  grad?: unknown;
+  adresa?: unknown;
+  ime?: unknown;
+  telefon?: unknown;
+  natpis?: unknown;
+  napomena?: unknown;
+  alergije?: unknown;
+};
+
+const TEKST_POLJA = [
+  ["vreme_isporuke", 60], ["grad", 60], ["adresa", 200], ["ime", 100], ["telefon", 40],
+  ["natpis", 200], ["napomena", 1000], ["alergije", 500],
+] as const;
+
+// Spaja nove podatke u postojeće. Polje koje nije poslato ostaje kako je bilo;
+// prazan tekst briše polje. Ništa se ovde ne proverava — to radi `proveriPrikupljeno`.
+export function spojiPrikupljeno(staro: PrikupljenaPolja, novo: DeloviPrikupljenog): PrikupljenaPolja {
+  const p: PrikupljenaPolja = { ...staro, stavke: [...(staro.stavke ?? [])] };
+
+  if (Array.isArray(novo.stavke)) {
+    p.stavke = novo.stavke
+      .slice(0, MAX_STAVKI_PORUDZBINE)
+      .map((s): PrikupljenaStavka | null => {
+        if (!s || typeof s !== "object") return null;
+        const r = s as Record<string, unknown>;
+        const naziv = tekst(r.naziv, 120);
+        if (!naziv) return null;
+        const kategorija = tekst(r.kategorija, 80);
+        return { naziv, kolicina: kolicina(r.kolicina) ?? 0, jedinica: jedinica(r.jedinica), ...(kategorija ? { kategorija } : {}) };
+      })
+      .filter((s): s is PrikupljenaStavka => s != null);
+  }
+
+  for (const [polje, max] of TEKST_POLJA) {
+    const v = novo[polje];
+    if (v === undefined || v === null) continue;
+    const t = tekst(typeof v === "number" ? String(v) : v, max);
+    if (t) p[polje] = t;
+    else delete p[polje];
+  }
+
+  if (novo.datum_isporuke !== undefined && novo.datum_isporuke !== null) {
+    const d = tekst(novo.datum_isporuke, 10);
+    if (d) p.datum_isporuke = d;
+    else delete p.datum_isporuke;
+  }
+  if (novo.nacin === "dostava" || novo.nacin === "preuzimanje") p.nacin = novo.nacin;
+  else if (novo.nacin === "") delete p.nacin;
+
+  return p;
+}
+
+// Šta još fali ili nije u redu, po polju. `razlog` je rečenica za model.
+export type Nedostatak = { polje: string; razlog: string };
+
+export type ProveraPrikupljenog = {
+  prikupljeno: PrikupljenaPolja; // dovedeno u red: nazivi iz kataloga, grad iz spiska, telefon u +381 obliku
+  fali: Nedostatak[]; // dok ovo nije prazno, nacrt ne može na potvrdu
+  upozorenja: string[]; // ne blokira slanje, ali model treba da zna
+  okvirna_cena: number | null; // zbir proizvoda u RSD, bez dostave
+  besplatna_dostava: boolean;
+  datum: ProveraDatuma | null; // null = datum još nije unet
+};
+
+export type PravilaPorudzbine = Pick<AsistentPodesavanja, "katalog" | "gradovi_dostave" | "min_dana_unapred" | "kapacitet_dnevno"> & {
+  danas: string;
+  zauzeto: Record<string, number>;
+  besplatna_dostava_od: number; // 0 = pravilo ne važi
+};
+
+function kol(n: number, j: Jedinica): string {
+  return `${String(n).replace(".", ",")} ${j}`;
+}
+
+// Glavna provera: SVA pravila porudžbine na jednom mestu.
+export function proveriPrikupljeno(ulaz: PrikupljenaPolja, pravila: PravilaPorudzbine): ProveraPrikupljenog {
+  const fali: Nedostatak[] = [];
+  const upozorenja: string[] = [];
+  const p: PrikupljenaPolja = { ...ulaz, stavke: [] };
+
+  // Proizvodi: moraju postojati u katalogu, količina bar minimalna.
+  let zbir = 0;
+  let ukupnoKg = 0;
+  for (const s of ulaz.stavke ?? []) {
+    const nadjeno = nadjiProizvod(pravila.katalog, s.naziv, s.kategorija);
+    if (nadjeno.vrsta === "nema") {
+      fali.push({ polje: "stavke", razlog: `„${s.naziv}“ nije u katalogu. Ponudi nešto iz kataloga ili predaj razgovor vlasnici.` });
+      continue;
+    }
+    if (nadjeno.vrsta === "nejasno") {
+      const opcije = nadjeno.predlozi.map((k) => `${k.naziv} (${k.kategorija})`).join("; ");
+      fali.push({ polje: "stavke", razlog: `„${s.naziv}“ nije jasno koji je proizvod. Pitaj kupca: ${opcije}.` });
+      continue;
+    }
+    const k = nadjeno.stavka;
+    const stavka: PrikupljenaStavka = { naziv: k.naziv, kategorija: k.kategorija, kolicina: s.kolicina, jedinica: k.jedinica };
+    p.stavke.push(stavka);
+    if (!(s.kolicina > 0)) {
+      fali.push({ polje: "stavke", razlog: `Nedostaje količina za „${k.naziv}“ (najmanje ${kol(k.min_kolicina, k.jedinica)}).` });
+      continue;
+    }
+    if (s.kolicina < k.min_kolicina) {
+      fali.push({ polje: "stavke", razlog: `„${k.naziv}“: najmanja porudžbina je ${kol(k.min_kolicina, k.jedinica)}, a traženo je ${kol(s.kolicina, k.jedinica)}.` });
+      continue;
+    }
+    zbir += s.kolicina * k.cena_po_kg;
+    if (k.jedinica === "kg") ukupnoKg += s.kolicina;
+  }
+  if ((ulaz.stavke ?? []).length === 0) fali.push({ polje: "stavke", razlog: "Nije izabran nijedan proizvod." });
+
+  // Datum
+  let datum: ProveraDatuma | null = null;
+  if (!ulaz.datum_isporuke) {
+    fali.push({ polje: "datum_isporuke", razlog: "Nedostaje datum isporuke." });
+  } else {
+    datum = proveriDatum(ulaz.datum_isporuke, pravila);
+    if (!datum.ok) {
+      const predlog = datum.sledeci_slobodan ?? datum.najraniji_moguci;
+      const poruke: Record<string, string> = {
+        neispravan: "Datum nije ispravan (treba YYYY-MM-DD).",
+        prosao: "Taj datum je prošao.",
+        prerano: `Prerano je: porudžbina mora bar ${pravila.min_dana_unapred} dana unapred.`,
+        pun: "Taj dan je popunjen.",
+      };
+      fali.push({ polje: "datum_isporuke", razlog: `${poruke[datum.razlog ?? "neispravan"]}${predlog ? ` Najraniji mogući datum: ${predlog}.` : ""}` });
+    }
+  }
+
+  // Način isporuke, grad, adresa
+  if (!ulaz.nacin) {
+    fali.push({ polje: "nacin", razlog: "Nije poznato da li je dostava ili lično preuzimanje." });
+  } else if (ulaz.nacin === "dostava") {
+    if (!ulaz.grad) {
+      fali.push({ polje: "grad", razlog: "Nedostaje grad za dostavu." });
+    } else {
+      const grad = nadjiGrad(pravila.gradovi_dostave, ulaz.grad);
+      if (grad) p.grad = grad;
+      else {
+        const gde = pravila.gradovi_dostave.length ? `Dostava je moguća samo u: ${pravila.gradovi_dostave.join(", ")}.` : "Dostava trenutno nije moguća.";
+        fali.push({ polje: "grad", razlog: `U „${ulaz.grad}“ se ne dostavlja. ${gde} Ponudi lično preuzimanje.` });
+      }
+    }
+    if (!ulaz.adresa) fali.push({ polje: "adresa", razlog: "Nedostaje adresa za dostavu." });
+  }
+
+  // Kupac
+  if (!ulaz.ime) fali.push({ polje: "ime", razlog: "Nedostaje ime kupca." });
+  if (!ulaz.telefon) {
+    fali.push({ polje: "telefon", razlog: "Nedostaje broj telefona." });
+  } else {
+    const tel = normalizePhone(ulaz.telefon);
+    const cifara = (tel ?? "").replace(/\D/g, "").length;
+    if (tel && cifara >= 8 && cifara <= 15) p.telefon = tel;
+    else fali.push({ polje: "telefon", razlog: `Broj telefona „${ulaz.telefon}“ ne izgleda ispravno. Zamoli kupca da ga ponovi.` });
+  }
+
+  if (ukupnoKg > PRAG_VELIKE_PORUDZBINE_KG) {
+    upozorenja.push(`Ukupno je više od ${PRAG_VELIKE_PORUDZBINE_KG} kg: ovakve porudžbine preuzima vlasnica (predaj razgovor).`);
+  }
+  if (ulaz.alergije) upozorenja.push("Kupac je pomenuo alergije: o alergijama odgovara samo vlasnica (predaj razgovor).");
+  if (datum?.ok && datum.razlog === "gusto") upozorenja.push("Za taj dan ima još malo mesta.");
+
+  const okvirna_cena = p.stavke.length && zbir > 0 ? Math.round(zbir) : null;
+  const besplatna_dostava =
+    ulaz.nacin !== "preuzimanje" && pravila.besplatna_dostava_od > 0 && okvirna_cena != null && okvirna_cena >= pravila.besplatna_dostava_od;
+
+  return { prikupljeno: p, fali, upozorenja, okvirna_cena, besplatna_dostava, datum };
+}
+
+// Prikupljeni (već provereni) podaci → nacrt u obliku OrderInput, da potvrda
+// u F3 ide pravo u postojeći saveOrder(). Cene su iz kataloga, ne od modela.
+export function nacrtIzPrikupljenog(p: PrikupljenaPolja, katalog: KatalogStavka[], danas: string): NacrtPodaci {
+  const items = p.stavke.map((s) => {
+    const nadjeno = nadjiProizvod(katalog, s.naziv, s.kategorija);
+    const cena = nadjeno.vrsta === "nadjen" ? nadjeno.stavka.cena_po_kg : null;
+    const total = cena != null ? Math.round(s.kolicina * cena) : null;
+    return s.jedinica === "box"
+      ? { naziv: s.kolicina === 1 ? s.naziv : `${s.naziv} × ${s.kolicina}`, tezina_kg: null, cena_po_kg: null, total }
+      : { naziv: s.naziv, tezina_kg: s.kolicina, cena_po_kg: cena, total };
+  });
+  const napomena = [
+    p.natpis ? `Natpis: ${p.natpis}` : "",
+    p.alergije ? `Alergije: ${p.alergije}` : "",
+    p.napomena ?? "",
+  ].filter(Boolean).join("\n");
+  const zbir = items.reduce((z, i) => z + (i.total ?? 0), 0);
+  const preuzimanje = p.nacin === "preuzimanje";
+  return {
+    kupac_ime: p.ime ?? "",
+    kupac_telefon: p.telefon ?? null,
+    datum_porudzbine: danas,
+    datum_isporuke: p.datum_isporuke ?? "",
+    vreme_isporuke: p.vreme_isporuke ?? null,
+    proizvod: items.map((i) => i.naziv).join(", "),
+    napomena: napomena || null,
+    total: zbir || null,
+    grad: preuzimanje ? null : p.grad ?? null,
+    adresa: preuzimanje ? null : p.adresa ?? null,
+    licno_preuzimanje: preuzimanje,
+    status: "primljena",
+    items,
+    ...(p.prilozi?.length ? { prilozi: p.prilozi } : {}),
+  };
 }
