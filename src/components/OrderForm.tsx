@@ -8,13 +8,15 @@ import { STATUS_LABEL, STATUS_ORDER, type Order, type Status } from "@/lib/types
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import type { TransportSettings } from "@/lib/transport";
 import { formatRSD, toISODate } from "@/lib/format";
-import { razumljivaPoruka } from "@/lib/greske";
+import { razumljivaPoruka, type Rezultat } from "@/lib/greske";
 import { DEFAULT_SETTINGS, jePolazisteIndjija, obracunajTransport, predlozenaKm, predlozenaPutarina } from "@/lib/transport";
 import { besplatnaDostavaPoPravilu } from "@/lib/costs";
 
 type CustomerLite = { ime: string; telefon: string | null; grad: string | null; adresa: string | null };
 
-type ItemRow = { naziv: string; tezina: string; cena: string };
+// `fiksno` = cena komadne stavke (bez težine i cene po kg), npr. kutija iz
+// nacrta asistenta. Važi samo dok su težina i cena po kg prazne.
+type ItemRow = { naziv: string; tezina: string; cena: string; fiksno?: string };
 
 const num = (s: string) => {
   const n = parseFloat(s.replace(",", "."));
@@ -23,7 +25,8 @@ const num = (s: string) => {
 const itemTotal = (r: ItemRow) => {
   const t = num(r.tezina);
   const c = num(r.cena);
-  return t != null && c != null ? Number((t * c).toFixed(2)) : null;
+  if (t != null && c != null) return Number((t * c).toFixed(2));
+  return r.fiksno != null ? num(r.fiksno) : null;
 };
 const emptyRow = (): ItemRow => ({ naziv: "", tezina: "", cena: "" });
 
@@ -32,11 +35,23 @@ export function OrderForm({
   customers,
   products = [],
   settings = DEFAULT_SETTINGS,
+  akcija,
+  posleUspeha,
+  tekstDugmeta,
+  zakljucano,
+  iznadDugmeta,
 }: {
   order?: Order;
   customers: CustomerLite[];
   products?: string[];
   settings?: TransportSettings;
+  // Ista forma služi i za potvrdu nacrta asistenta: tada `order` nema id
+  // (ponaša se kao nova porudžbina), a čuvanje ide kroz `akcija`.
+  akcija?: (fd: FormData) => Promise<Rezultat<{ id: string }>>;
+  posleUspeha?: (id: string) => void; // umesto odlaska na stranicu porudžbine
+  tekstDugmeta?: string;
+  zakljucano?: string; // razlog zbog kog se odavde ne čuva (dugme se ne prikazuje)
+  iznadDugmeta?: React.ReactNode;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -73,15 +88,18 @@ export function OrderForm({
   // automatski po pravilu od 15.000 RSD (vidi `besplatna` niže). Pri izmeni
   // postojeće porudžbine ručna se izvodi iz sačuvanog stanja (cena 0 uz
   // kilometražu), osim kad je besplatna bila po pravilu.
-  const sacuvanaBesplatna = !!order && order.transport_cena === 0 && (order.transport_km ?? 0) > 0;
+  // Sačuvana porudžbina (ima id). Nacrt asistenta dolazi bez id-ja, pa se
+  // kilometraža i cena dostave računaju kao za novu porudžbinu.
+  const postojeca = !!order?.id;
+  const sacuvanaBesplatna = postojeca && !!order && order.transport_cena === 0 && (order.transport_km ?? 0) > 0;
   const [besplatnaRucno, setBesplatnaRucno] = useState<boolean>(
     () => sacuvanaBesplatna && !besplatnaDostavaPoPravilu(order?.total, settings.besplatna_dostava_od)
   );
   // Postojeća porudžbina: poštuj sačuvane vrednosti (ne prepisuj automatski).
   // Izuzetak: sačuvana besplatna dostava nema cenu (0), pa se predlog računa
   // iznova — da se pojavi ako dostava prestane da bude besplatna.
-  const kmTouched = useRef<boolean>(!!order);
-  const cenaTouched = useRef<boolean>(!!order && !sacuvanaBesplatna);
+  const kmTouched = useRef<boolean>(postojeca);
+  const cenaTouched = useRef<boolean>(postojeca && !sacuvanaBesplatna);
   // Status automatskog računanja rastojanja (mapa): "" | "racuna" | "auto" | "greska"
   const [autoKm, setAutoKm] = useState<{ stanje: "racuna" | "auto" | "greska"; tekst?: string } | null>(null);
   // Procenjena povratna putarina sa mape (kad grad NIJE u tabeli rastojanja).
@@ -162,6 +180,7 @@ export function OrderForm({
         naziv: i.naziv,
         tezina: i.tezina_kg?.toString() ?? "",
         cena: i.cena_po_kg?.toString() ?? "",
+        ...(i.tezina_kg == null && i.cena_po_kg == null && i.total != null ? { fiksno: i.total.toString() } : {}),
       }));
     }
     if (order) {
@@ -266,9 +285,13 @@ export function OrderForm({
     fd.set("slika", slika ?? "");
     start(async () => {
       try {
-        const res = await saveOrderAction(fd);
+        const res = await (akcija ?? saveOrderAction)(fd);
         if (!res.ok) {
           setError(res.greska);
+          return;
+        }
+        if (posleUspeha) {
+          posleUspeha(res.data.id);
           return;
         }
         router.push(`/porudzbine/${res.data.id}`);
@@ -574,10 +597,16 @@ export function OrderForm({
                   </div>
                   <div className="min-w-0">
                     <label className="label">Cena stavke</label>
-                    <div className="rounded-[10px] px-2.5 py-2.5 font-extrabold text-[13px] leading-tight tabular-nums"
-                      style={{ background: "var(--accent-100)", border: "1px solid var(--accent-300)", color: "var(--accent-800)" }}>
-                      {formatRSD(rowTotal ?? 0)}
-                    </div>
+                    {row.fiksno != null && !row.tezina.trim() && !row.cena.trim() ? (
+                      // komadna stavka: cena se upisuje direktno
+                      <input value={row.fiksno} onChange={(e) => updateItem(idx, { fiksno: e.target.value })}
+                        className="input" inputMode="decimal" aria-label="Cena stavke" />
+                    ) : (
+                      <div className="rounded-[10px] px-2.5 py-2.5 font-extrabold text-[13px] leading-tight tabular-nums"
+                        style={{ background: "var(--accent-100)", border: "1px solid var(--accent-300)", color: "var(--accent-800)" }}>
+                        {formatRSD(rowTotal ?? 0)}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -659,13 +688,19 @@ export function OrderForm({
         </div>
       )}
 
-      <div className="flex gap-3">
-        <button type="submit" disabled={pending} className="btn btn-primary flex-1">
-          {pending ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
-          {order?.id ? "Sačuvaj izmene" : "Sačuvaj porudžbinu"}
-        </button>
-        <button type="button" onClick={() => router.back()} className="btn btn-secondary">Otkaži</button>
-      </div>
+      {iznadDugmeta}
+
+      {zakljucano ? (
+        <div className="card p-3 text-sm text-muted">{zakljucano}</div>
+      ) : (
+        <div className="flex gap-3">
+          <button type="submit" disabled={pending} className="btn btn-primary flex-1">
+            {pending ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
+            {tekstDugmeta ?? (order?.id ? "Sačuvaj izmene" : "Sačuvaj porudžbinu")}
+          </button>
+          <button type="button" onClick={() => router.back()} className="btn btn-secondary">Otkaži</button>
+        </div>
+      )}
     </form>
   );
 }

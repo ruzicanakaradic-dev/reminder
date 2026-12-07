@@ -122,7 +122,7 @@ export function TestChat() {
     <div className="space-y-4 animate-in">
       <div className="flex items-center justify-between gap-3">
         <Link href="/asistent" className="btn btn-ghost text-sm -ml-2">
-          <ArrowLeft size={16} /> Podešavanja asistenta
+          <ArrowLeft size={16} /> Asistent
         </Link>
         <button type="button" onClick={resetuj} disabled={resetuje || stanje.poruke.length === 0} className="btn btn-secondary text-sm disabled:opacity-50 disabled:cursor-default">
           {resetuje ? <Loader2 size={16} className="animate-spin" /> : <RotateCcw size={16} />} Resetuj razgovor
@@ -170,6 +170,7 @@ export function TestChat() {
                     {m.slika && <div className="text-xs opacity-80 mb-0.5">📷 slika</div>}
                     {m.tekst}
                   </div>
+                  {m.smer === "ruzica" && <div className="mt-1 text-xs text-muted">tvoja poruka kupcu, sa ekrana nacrta</div>}
                   {m.smer === "bot" && (m.greska || koraci[m.id] || m.trosak_usd > 0) && (
                     <details className="max-w-[85%] mt-1 text-xs text-muted">
                       <summary className="cursor-pointer select-none inline-flex items-center gap-1">
@@ -268,6 +269,9 @@ export function TestChat() {
               <Red naziv="Način">{nacrt.podaci?.licno_preuzimanje ? "lično preuzimanje" : `dostava${nacrt.podaci?.grad ? `, ${nacrt.podaci.grad}` : ""}`}</Red>
               <Red naziv="Okvirna cena">{nacrt.okvirna_cena != null ? formatRSD(nacrt.okvirna_cena) : "—"}</Red>
               <p className="text-xs text-muted pt-1">Na Instagramu bi ovakav nacrt stigao na potvrdu. Iz probe ne nastaje porudžbina.</p>
+              <Link href={`/asistent/nacrt/${nacrt.id}`} className="btn btn-secondary btn-block text-sm">
+                Otvori nacrt
+              </Link>
             </div>
           )}
 

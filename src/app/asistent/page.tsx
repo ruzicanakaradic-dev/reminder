@@ -2,17 +2,20 @@ import Link from "next/link";
 import { MessageCircle } from "lucide-react";
 import { pocketbaseConfigured } from "@/lib/pb/server";
 import { ucitajAsistentPodesavanja } from "@/lib/asistent/podesavanja";
+import { nacrtiNaCekanju } from "@/lib/asistent/nacrti";
 import { potrosenoOvogMeseca } from "@/lib/asistent/validacija";
 import { SetupNotice } from "@/components/SetupNotice";
-import { PageHeader } from "@/components/ui";
+import { EmptyState, PageHeader } from "@/components/ui";
 import { PodesavanjaForma } from "@/components/asistent/PodesavanjaForma";
+import { NacrtKartica } from "@/components/asistent/NacrtKartica";
 
 export const dynamic = "force-dynamic";
 
-// Asistent za poruke. Za sada Podešavanja + test chat (/asistent/test); tabovi
-// „Na čekanju“ i „Razgovori“ dolaze sa nacrtima (F3) i Instagramom (F4).
-export default async function AsistentPage() {
+// Asistent za poruke: tab „Na čekanju“ (nacrti koje treba potvrditi ili odbiti)
+// i tab „Podešavanja“. Tab „Razgovori“ dolazi sa Instagramom (F4).
+export default async function AsistentPage({ searchParams }: { searchParams: Promise<{ tab?: string | string[] }> }) {
   if (!pocketbaseConfigured()) return <SetupNotice />;
+  const tab = (await searchParams).tab === "podesavanja" ? "podesavanja" : "cekanje";
   const { podesavanja, postoji, semaSpremna } = await ucitajAsistentPodesavanja();
 
   if (!semaSpremna) {
@@ -40,6 +43,9 @@ export default async function AsistentPage() {
     );
   }
 
+  const nacrti = await nacrtiNaCekanju();
+  const pravih = nacrti.filter((z) => !z.test).length;
+
   return (
     <div className="space-y-5 animate-in">
       <PageHeader
@@ -51,7 +57,31 @@ export default async function AsistentPage() {
           </Link>
         }
       />
-      <PodesavanjaForma pocetno={podesavanja} potroseno={potrosenoOvogMeseca(podesavanja)} />
+
+      <nav className="seg" aria-label="Delovi asistenta">
+        <Link href="/asistent" className={`seg-opt ${tab === "cekanje" ? "active" : ""}`} aria-current={tab === "cekanje" ? "page" : undefined}>
+          Na čekanju{pravih > 0 ? ` (${pravih})` : ""}
+        </Link>
+        <Link href="/asistent?tab=podesavanja" className={`seg-opt ${tab === "podesavanja" ? "active" : ""}`} aria-current={tab === "podesavanja" ? "page" : undefined}>
+          Podešavanja
+        </Link>
+      </nav>
+
+      {tab === "podesavanja" ? (
+        <PodesavanjaForma pocetno={podesavanja} potroseno={potrosenoOvogMeseca(podesavanja)} />
+      ) : nacrti.length === 0 ? (
+        <EmptyState
+          emoji="💬"
+          title="Nema nacrta na čekanju"
+          hint="Kad asistent iz poruka pripremi porudžbinu, pojaviće se ovde da je potvrdiš ili odbiješ."
+        />
+      ) : (
+        <div className="grid grid-cols-1 min-[861px]:grid-cols-2 gap-3">
+          {nacrti.map((z) => (
+            <NacrtKartica key={z.nacrt.id} nacrt={z.nacrt} test={z.test} kanal={z.razgovor?.kanal ?? null} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

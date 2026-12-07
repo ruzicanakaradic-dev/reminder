@@ -2,8 +2,10 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { pocketbaseConfigured } from "@/lib/pb/server";
 import { getOrders } from "@/lib/data";
+import { pregledAsistenta } from "@/lib/asistent/nacrti";
 import { OrderCard } from "@/components/OrderCard";
 import { SetupNotice } from "@/components/SetupNotice";
+import { AsistentNaDanas } from "@/components/asistent/AsistentNaDanas";
 import { Kpi, SectionLabel } from "@/components/ui";
 import { danaDo, toISODate, formatRSD, MESECI } from "@/lib/format";
 import { trosak, ukupnaCena, zarada } from "@/lib/costs";
@@ -13,8 +15,16 @@ export const dynamic = "force-dynamic";
 export default async function DanasPage() {
   if (!pocketbaseConfigured()) return <SetupNotice />;
 
-  const orders = await getOrders();
+  // Asistent je dodatak: `pregledAsistenta` nikad ne baca, pa nalog bez
+  // asistenta (ili bez veze ka njegovim tabelama) vidi ekran kao i pre.
+  const [orders, asistent] = await Promise.all([getOrders(), pregledAsistenta({ saPotvrdjenim: true })]);
   const aktivne = orders.filter((o) => o.status !== "isporuceno");
+
+  // Porudžbine nastale iz nacrta asistenta koje još nisu isporučene, po datumu isporuke.
+  const izNacrta = new Set(asistent.potvrdjene);
+  const potvrdjeneIzPoruka = aktivne
+    .filter((o) => izNacrta.has(o.id))
+    .sort((a, b) => a.datum_isporuke.localeCompare(b.datum_isporuke));
 
   const zaDanas = aktivne.filter((o) => danaDo(o.datum_isporuke) === 0);
   const kasne = aktivne.filter((o) => danaDo(o.datum_isporuke) < 0);
@@ -43,6 +53,9 @@ export default async function DanasPage() {
 
   return (
     <div className="space-y-6 animate-in">
+      {/* Iz asistenta: šta čeka potvrdu i šta je iz poruka već potvrđeno */}
+      <AsistentNaDanas cekaju={asistent.cekaju} naCekanju={asistent.naCekanju} potvrdjene={potvrdjeneIzPoruka} />
+
       <div className="grid grid-cols-2 min-[861px]:grid-cols-4 gap-3">
         <Kpi label="Danas za isporuku" value={String(zaDanas.length)} />
         <Kpi label="U radu" value={String(uRadu)} />

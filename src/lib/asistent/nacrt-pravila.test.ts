@@ -1,0 +1,210 @@
+// Unit testovi pravila ekrana nacrta (`npm test`). Najvažnije: šta od nacrta
+// sme da uđe u porudžbinu kad ga vlasnica potvrdi.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { KorisnickaGreska } from "@/lib/greske";
+import type { OrderInput } from "@/lib/types";
+import type { NacrtPodaci } from "@/lib/asistent/tipovi";
+import { DEFAULT_ASISTENT_PODESAVANJA } from "@/lib/asistent/tipovi";
+import { orderInputIzForme } from "@/lib/porudzbina-forma";
+import {
+  OZNAKA_ASISTENTA,
+  jeTestNacrt,
+  nacrtKaoPorudzbina,
+  popuniSablon,
+  preKoliko,
+  porukaOdbijanja,
+  predlogDatuma,
+  sazetakNacrta,
+  tekstRazloga,
+  unosZaPotvrdu,
+} from "@/lib/asistent/nacrt-pravila";
+
+const NACRT: NacrtPodaci = {
+  kupac_ime: "Ana Anić",
+  kupac_telefon: "0641234567",
+  datum_porudzbine: "2026-12-07",
+  datum_isporuke: "2026-12-09",
+  vreme_isporuke: "17:00",
+  proizvod: "Reforma, Premium monoporcije × 2",
+  napomena: "Natpis: Srećan rođendan",
+  total: 9400,
+  grad: "Ruma",
+  adresa: "Glavna 1",
+  licno_preuzimanje: false,
+  status: "primljena",
+  items: [
+    { naziv: "Reforma", tezina_kg: 2, cena_po_kg: 2500, total: 5000 },
+    { naziv: "Premium monoporcije × 2", tezina_kg: null, cena_po_kg: null, total: 4400 },
+  ],
+  prilozi: ["https://primer.test/slika.jpg"],
+  za_odluku: ["Datum 9.12.2026. je pre redovnog roka (5 dana)."],
+};
+
+const forma = (izmene: Partial<OrderInput> = {}): OrderInput => ({
+  kupac_ime: "Ana Anić",
+  kupac_telefon: "0641234567",
+  datum_porudzbine: "2026-12-07",
+  datum_isporuke: "2026-12-09",
+  proizvod: "Reforma",
+  status: "primljena",
+  items: [{ naziv: "Reforma", tezina_kg: 2, cena_po_kg: 2500, total: 5000 }],
+  ...izmene,
+});
+
+test("test nacrt se prepoznaje po oznaci ili po kanalu", () => {
+  assert.equal(jeTestNacrt({ test: true }, "instagram"), true);
+  assert.equal(jeTestNacrt({}, "web_test"), true);
+  assert.equal(jeTestNacrt(null, "web_test"), true);
+  assert.equal(jeTestNacrt({}, "instagram"), false);
+  assert.equal(jeTestNacrt({ test: false }, null), false);
+});
+
+test("nacrt kao porudžbina za formu: bez id-ja, stavke sa cenom, komadna zadržava total", () => {
+  const o = nacrtKaoPorudzbina(NACRT);
+  assert.equal(o.id, "");
+  assert.equal(o.kupac_ime, "Ana Anić");
+  assert.equal(o.grad, "Ruma");
+  assert.equal(o.status, "primljena");
+  assert.equal(o.slika, null);
+  assert.equal(o.transport_km, null);
+  assert.deepEqual(
+    o.items?.map((i) => [i.naziv, i.tezina_kg, i.cena_po_kg, i.total]),
+    [
+      ["Reforma", 2, 2500, 5000],
+      ["Premium monoporcije × 2", null, null, 4400],
+    ]
+  );
+  // dodatna polja nacrta ne prelaze na porudžbinu
+  assert.equal("za_odluku" in o, false);
+  assert.equal("prilozi" in o, false);
+  assert.equal("test" in o, false);
+});
+
+test("potvrda: u saveOrder idu samo polja porudžbine, uz oznaku asistenta", () => {
+  // čak i da forma (ili izmenjen zahtev) nosi dodatna polja nacrta i tuđi id
+  const prljavo = { ...forma(), id: "tudja-porudzbina", za_odluku: ["x"], prilozi: ["y"], test: true } as OrderInput;
+  const u = unosZaPotvrdu(prljavo);
+  assert.equal(u.id, undefined);
+  assert.equal("za_odluku" in u, false);
+  assert.equal("prilozi" in u, false);
+  assert.equal("test" in u, false);
+  assert.equal(u.napomena, OZNAKA_ASISTENTA);
+  assert.equal(u.status, "primljena");
+  assert.equal(u.proizvod, "Reforma");
+});
+
+test("potvrda: oznaka se dodaje na napomenu, ali ne dva puta", () => {
+  assert.equal(unosZaPotvrdu(forma({ napomena: "Natpis: Srećno" })).napomena, `Natpis: Srećno\n${OZNAKA_ASISTENTA}`);
+  assert.equal(unosZaPotvrdu(forma({ napomena: `Bez glutena\n${OZNAKA_ASISTENTA}` })).napomena, `Bez glutena\n${OZNAKA_ASISTENTA}`);
+});
+
+test("potvrda: status sa forme važi samo ako je ispravan", () => {
+  assert.equal(unosZaPotvrdu(forma({ status: "u_radu" })).status, "u_radu");
+  assert.equal(unosZaPotvrdu(forma({ status: "izmisljen" as OrderInput["status"] })).status, "primljena");
+});
+
+test("potvrda: bez imena, proizvoda ili datuma nema porudžbine", () => {
+  assert.throws(() => unosZaPotvrdu(forma({ kupac_ime: "  " })), KorisnickaGreska);
+  assert.throws(() => unosZaPotvrdu(forma({ items: [] })), KorisnickaGreska);
+  assert.throws(() => unosZaPotvrdu(forma({ items: [{ naziv: " " }] })), KorisnickaGreska);
+  assert.throws(() => unosZaPotvrdu(forma({ datum_isporuke: "" })), KorisnickaGreska);
+  assert.throws(() => unosZaPotvrdu(forma({ datum_isporuke: "sutra" })), KorisnickaGreska);
+});
+
+test("forma porudžbine → OrderInput (isto čitanje za porudžbinu i za potvrdu nacrta)", () => {
+  const fd = new FormData();
+  fd.set("kupac_ime", " Ana Anić ");
+  fd.set("kupac_telefon", "");
+  fd.set("datum_porudzbine", "2026-12-07");
+  fd.set("datum_isporuke", "2026-12-12");
+  fd.set("licno_preuzimanje", "1");
+  fd.set("dekoracija_cena", "1.500,5".replace(".", ""));
+  fd.set("transport_cena", "");
+  fd.set("za_odluku", "ne sme da prođe");
+  fd.set(
+    "items",
+    JSON.stringify([
+      { naziv: "Reforma", tezina_kg: 2, cena_po_kg: 2500, total: 5000 },
+      { naziv: "Premium monoporcije × 2", tezina_kg: null, cena_po_kg: null, total: 4400 },
+      { naziv: "", tezina_kg: 1, cena_po_kg: 1, total: 1 },
+    ])
+  );
+  const u = orderInputIzForme(fd);
+  assert.equal(u.kupac_ime, "Ana Anić");
+  assert.equal(u.kupac_telefon, null);
+  assert.equal(u.licno_preuzimanje, true);
+  assert.equal(u.dekoracija_cena, 1500.5);
+  assert.equal(u.transport_cena, null);
+  assert.equal(u.status, "primljena");
+  assert.equal(u.proizvod, "Reforma, Premium monoporcije × 2");
+  assert.equal(u.items?.length, 2);
+  assert.equal(u.items?.[1].total, 4400);
+  assert.equal("za_odluku" in u, false);
+
+  const prazna = new FormData();
+  prazna.set("kupac_ime", "Ana");
+  prazna.set("datum_isporuke", "2026-12-12");
+  assert.throws(() => orderInputIzForme(prazna), KorisnickaGreska);
+});
+
+test("šablon poruke: popunjava podatke i ne ostavlja rupe", () => {
+  const s = DEFAULT_ASISTENT_PODESAVANJA.poruka_potvrde;
+  assert.equal(
+    popuniSablon(s, { ime: "Ana", datum: "2026-12-12", proizvod: "Reforma" }),
+    "Poštovani Ana, Vaša porudžbina (Reforma) za 12.12.2026. je potvrđena. Hvala na poverenju 💜"
+  );
+  const bezImena = popuniSablon(s, { ime: "", datum: "2026-12-12", proizvod: "" });
+  assert.equal(bezImena.startsWith("Poštovani, Vaša porudžbina za 12.12.2026."), true);
+  assert.equal(bezImena.includes("()"), false);
+  assert.equal(popuniSablon("{ime}, hvala!", { ime: "Ana" }), "Ana, hvala!");
+  assert.equal(popuniSablon("Zdravo\n{ime}", { ime: "Ana" }), "Zdravo\nAna");
+});
+
+test("razlog odbijanja: poznat razlog, a kod „drugo“ je tekst obavezan", () => {
+  assert.equal(tekstRazloga("datum", ""), "Datum je popunjen");
+  assert.equal(tekstRazloga("ne_radimo", " nema fondana "), "Ne radimo to: nema fondana");
+  assert.equal(tekstRazloga("drugo", "kupac se predomislio"), "kupac se predomislio");
+  assert.throws(() => tekstRazloga("drugo", "  "), KorisnickaGreska);
+  assert.throws(() => tekstRazloga("nesto", "x"), KorisnickaGreska);
+  assert.throws(() => tekstRazloga(undefined, undefined), KorisnickaGreska);
+});
+
+test("predlog datuma posle odbijanja: prvi slobodan po roku, ali ne odbijeni dan", () => {
+  const p = { danas: "2026-12-07", min_dana_unapred: 5, kapacitet_dnevno: 2, zauzeto: { "2026-12-12": 2, "2026-12-13": 1 } };
+  assert.equal(predlogDatuma("2026-12-09", p), "2026-12-13"); // 12.12. je pun
+  assert.equal(predlogDatuma("2026-12-13", p), "2026-12-14"); // odbijeni dan se preskače
+  // bez kapaciteta: prvi dan po roku, osim ako je baš on odbijen
+  const bez = { ...p, kapacitet_dnevno: 0 };
+  assert.equal(predlogDatuma("2026-12-09", bez), "2026-12-12");
+  assert.equal(predlogDatuma("2026-12-12", bez), "2026-12-13");
+  // sve popunjeno → nema predloga
+  const puno = { danas: "2026-12-07", min_dana_unapred: 0, kapacitet_dnevno: 1, zauzeto: new Proxy({}, { get: () => 1 }) as Record<string, number> };
+  assert.equal(predlogDatuma(null, puno), null);
+});
+
+test("poruka odbijanja: šablon, a uz termin i predlog", () => {
+  const s = DEFAULT_ASISTENT_PODESAVANJA.poruka_odbijanja;
+  const podaci = { ime: "Ana", datum: "2026-12-09", proizvod: "Reforma" };
+  const bez = porukaOdbijanja(s, podaci, null);
+  assert.equal(bez.includes("Reforma") && bez.includes("9.12.2026."), true);
+  assert.equal(bez.includes("Najbliži slobodan termin"), false);
+  assert.equal(porukaOdbijanja(s, podaci, "2026-12-13").endsWith("Najbliži slobodan termin je 13.12.2026."), true);
+});
+
+test("sažetak nacrta za obaveštenje", () => {
+  assert.equal(sazetakNacrta(NACRT), "Ana Anić · Reforma, Premium monoporcije × 2 · 9.12.2026.");
+  assert.equal(sazetakNacrta({ kupac_ime: "", proizvod: "Reforma", datum_isporuke: "" }), "Reforma");
+  assert.equal(sazetakNacrta(null), "");
+});
+
+test("pre koliko je nacrt stigao", () => {
+  const sada = new Date("2026-12-07T12:00:00Z");
+  assert.equal(preKoliko("2026-12-07 11:59:40.000Z", sada), "upravo sada");
+  assert.equal(preKoliko("2026-12-07 11:15:00.000Z", sada), "pre 45 min");
+  assert.equal(preKoliko("2026-12-07 07:00:00.000Z", sada), "pre 5 h");
+  assert.equal(preKoliko("2026-12-06 10:00:00.000Z", sada), "juče");
+  assert.equal(preKoliko("2026-12-03 10:00:00.000Z", sada), "pre 4 dana");
+  assert.equal(preKoliko("2026-11-20 10:00:00.000Z", sada), "20.11.2026.");
+  assert.equal(preKoliko("", sada), "");
+});
