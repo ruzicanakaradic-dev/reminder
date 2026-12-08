@@ -921,3 +921,29 @@ proizvoda). Treći pasus pravila („Minjoni mogu i zasebno“) to kaže modelu,
 
 **Nije menjano:** „miks“ bez ičeg drugog ostaje nejasno (Miks minjoni ili Miks sitnih kolača); „mix“ sa x i „posni
 kolači“ bez reči „sitni“ server ne prepoznaje sam (model ih prevodi na naziv iz kataloga, uz pravilo iz pasusa).
+
+## Dodatak: oslovljavanje kupca u vokativu (8. dec 2026)
+
+U probi je asistent kupcu po imenu Pera pisao „Hvala vam, Pera“ (tri poruke zaredom). U srpskom se osobi obraća u
+vokativu: „Hvala vam, Pero“. Igor: voditi računa o gramatici.
+
+**Asistent (model)**
+- Novo pravilo u delu STIL: kad kupca oslovljava po imenu, ime ide u vokativ („Pero“, „Jovane“, „Petre“, „Miloše“,
+  „Milice“); imena koja se u obraćanju ne menjaju ostaju ista („Marko“, „Nikola“, „Ana“, „Jelena“). Samo ime, bez
+  prezimena. Kad nije siguran (strano ili neuobičajeno ime), piše rečenicu bez imena. Ime se ne ponavlja iz poruke u poruku.
+- Vokativ je samo za obraćanje: u rezimeu i u `sacuvaj_podatke` ime ostaje kako ga je kupac napisao (opis polja `ime`
+  u alatu to ponavlja), da u porudžbinu ne uđe „Pero“.
+- Vokativ pravi model, ne server: pravila za srpska imena imaju previše izuzetaka (Pera → Pero, ali Nikola → Nikola)
+  da bi ih kod pouzdano pogodio, a pogrešan vokativ je gori od rečenice bez imena.
+
+**Šabloni poruka (server)**
+- Poruku potvrde i odbijanja popunjava server (`popuniSablon`), koji ime upisuje kako stoji u porudžbini. Stari
+  podrazumevani šablon „Poštovani {ime}, …“ je zato davao „Poštovani Pera Perić, …“ (pogrešan padež, a i rod se ne zna:
+  „Poštovani Ana“). Podrazumevani šabloni (`tipovi.ts`, seed) sada počinju sa „Poštovani, …“, bez imena.
+- `{ime}` i dalje radi za onoga ko ga upiše u svoj šablon, na mestu gde nominativ odgovara („na ime {ime}“). Ekran
+  podešavanja to kaže ispod naslova „Poruke kupcu“.
+- Sačuvani šabloni se ne menjaju sami: Ružičini u bazi i dalje glase „Poštovani {ime}, …“ dok ih ne izmeni na ekranu
+  Asistent → Podešavanja → Poruke kupcu.
+
+**Eval:** scenario 21 „Oslovljavanje po imenu (vokativ)“ (ukupno 21). Kroz pravi model NIJE pušten pri pisanju.
+

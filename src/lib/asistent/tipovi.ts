@@ -36,7 +36,7 @@ export type AsistentPodesavanja = {
   gradovi_dostave: string[]; // mesto van spiska ide vlasnici kao zahtev; prazan spisak = nema dostave
   licno_preuzimanje_adresa: string; // kupcu se prikazuje tek kad izabere preuzimanje
   dodatna_pravila: string; // slobodan tekst koji ide u prompt
-  poruka_potvrde: string; // šabloni: {ime}, {datum}, {proizvod}
+  poruka_potvrde: string; // šabloni: {ime}, {datum}, {proizvod}; {ime} se upisuje bez promene padeža, pa ne ide u obraćanje
   poruka_odbijanja: string;
   mesecni_budzet_usd: number;
   // Brojač troška — piše ga SAMO server (PB pravila odbijaju upis sa korisničkim tokenom).
@@ -65,9 +65,9 @@ export const DEFAULT_ASISTENT_PODESAVANJA: AsistentPodesavanja = {
   licno_preuzimanje_adresa: "",
   dodatna_pravila: "",
   poruka_potvrde:
-    "Poštovani {ime}, Vaša porudžbina ({proizvod}) za {datum} je potvrđena. Hvala na poverenju 💜",
+    "Poštovani, Vaša porudžbina ({proizvod}) za {datum} je potvrđena. Hvala na poverenju 💜",
   poruka_odbijanja:
-    "Poštovani {ime}, nažalost ne možemo da prihvatimo porudžbinu ({proizvod}) za {datum}. Javite nam ako Vam odgovara drugi termin 💜",
+    "Poštovani, nažalost ne možemo da prihvatimo porudžbinu ({proizvod}) za {datum}. Javite nam ako Vam odgovara drugi termin 💜",
   mesecni_budzet_usd: 30,
   potroseno_usd: 0,
   potroseno_mesec: "",

@@ -500,6 +500,7 @@ export function PodesavanjaForma({
         <NaslovKartice ikona={<MessageSquareText size={18} />}>Poruke kupcu</NaslovKartice>
         <p className="text-sm text-muted -mt-2">
           Šalju se kad potvrdiš ili odbiješ porudžbinu. Umesto <b>{"{ime}"}</b>, <b>{"{datum}"}</b> i <b>{"{proizvod}"}</b> upisuju se podaci iz porudžbine.
+          {" "}Ime se upisuje onako kako stoji u porudžbini, bez promene padeža („Pera“, ne „Pero“), pa ga ne stavljaj u obraćanje kao „Poštovani {"{ime}"}“.
         </p>
         <div>
           <label className="label" htmlFor="poruka_potvrde">Kad potvrdiš porudžbinu</label>

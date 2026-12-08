@@ -68,7 +68,7 @@ export const ALATI: Anthropic.Tool[] = [
         nacin: { type: "string", enum: ["dostava", "preuzimanje"] },
         grad: { type: "string", description: "Grad dostave." },
         adresa: { type: "string", description: "Ulica i broj za dostavu." },
-        ime: { type: "string", description: "Ime i prezime kupca." },
+        ime: { type: "string", description: "Ime i prezime kupca, onako kako ih je kupac napisao (ne u vokativu: „Pera Perić“, ne „Pero“)." },
         telefon: { type: "string" },
         natpis: { type: "string", description: "Natpis na torti." },
         napomena: { type: "string", description: "Ostale želje kupca." },

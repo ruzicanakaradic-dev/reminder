@@ -293,3 +293,10 @@ test("prompt: velika porudžbina je zahtev, a pre predaje se čuva ono što je k
   assert.match(blokDanas(PODNE, stanje(10)), /Proizvodi:[^\n]*velika količina: zahtev[^\n]*razgovor ne predaješ/);
   assert.doesNotMatch(blokDanas(PODNE, stanje(Math.max(2, proizvod.min_kolicina))), /velika količina/);
 });
+
+test("prompt: kupac se oslovljava u vokativu, a ime se čuva kako ga je napisao", () => {
+  // „Hvala vam, Pera“ je pogrešno: u obraćanju je „Pero“.
+  assert.match(PRAVILA, /oslovljavaš po imenu, ime ide u VOKATIV[^\n]*„Hvala vam, Pero“ \(ne „Hvala vam, Pera“\)/);
+  assert.match(PRAVILA, /nisi siguran kako ime glasi u vokativu[^\n]*napiši rečenicu bez imena/);
+  assert.match(PRAVILA, /Vokativ je samo za obraćanje[^\n]*sacuvaj_podatke ime i prezime ostaju onako kako ih je kupac napisao/);
+});
