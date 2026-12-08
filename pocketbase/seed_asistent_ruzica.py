@@ -35,8 +35,9 @@ import sys
 # Kad Ružica promeni tabelu, katalog se menja u aplikaciji (Asistent → Katalog);
 # ovaj spisak je samo početno stanje.
 #
-# Premium monoporcije se prodaju na kutiju: cena je po kutiji (ista za 6 i 12
-# komada u tabeli) — potvrditi sa Ružicom pre uključivanja asistenta.
+# Premium monoporcije su u tabeli na kutiju (ista cena za 6 i 12 komada).
+# Odluka od 8. dec 2026: monoporcije idu na KOMAD — `dopuna_kataloga_ruzica.py`
+# ova dva reda isključuje i dodaje „Raw monoporcija“ po komadu.
 KATALOG = [
     # kategorija,            naziv,                                  cena, min, jedinica
     ("Klasične torte",       "Reforma",                              2500, 2, "kg"),
@@ -111,7 +112,7 @@ def proveri_katalog():
     for kat, naziv, cena, minimum, jed in KATALOG:
         assert kat and naziv, (kat, naziv)
         assert cena > 0 and minimum > 0, naziv
-        assert jed in ("kg", "box"), naziv
+        assert jed in ("kg", "box", "kom"), naziv
         kljuc = (kat.lower(), naziv.lower())
         assert kljuc not in vidjeno, f"duplikat u kategoriji: {naziv}"
         vidjeno.add(kljuc)

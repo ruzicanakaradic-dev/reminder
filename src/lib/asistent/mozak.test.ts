@@ -223,6 +223,19 @@ test("prompt: blok biznisa nosi naziv, samo aktivan katalog i pravila korisnice"
   assert.match(blokBiznisa("", { ...P, gradovi_dostave: [], katalog: [] }), /naziv nije upisan[\s\S]*katalog je prazan[\s\S]*Dostave nema/);
 });
 
+test("prompt: proizvod na komad ima cenu po komadu", () => {
+  const b = blokBiznisa("X", { ...P, katalog: [{ kategorija: "Na komad", naziv: "Popsi", cena_po_kg: 150, min_kolicina: 4, jedinica: "kom", aktivan: true }] });
+  assert.match(b, /Na komad \| Popsi \| 150 RSD\/komad \| najmanje 4 kom/);
+});
+
+test("prompt: određen proizvod kog nema u katalogu ide vlasnici, ne nudi se drugi", () => {
+  assert.match(PRAVILA, /ODREĐEN proizvod[^\n]*kog nema ni u katalogu ni u pravilima biznisa: ne nudi mu umesto toga nešto drugo[^\n]*predaj_vlasnici/);
+  assert.match(PRAVILA, /opštu želju[^\n]*ponudi najbliže iz kataloga/);
+  assert.match(PRAVILA, /šta ulazi u neki proizvod[^\n]*navedi cenu tog proizvoda iz kataloga/);
+  // cene i dalje samo iz kataloga i alata
+  assert.match(PRAVILA, /ISKLJUČIVO iz kataloga i iz odgovora alata/);
+});
+
 test("prompt: keš ide na pravila i biznis; datum i stanje su poslednji i bez keša", () => {
   const pravila = { katalog: P.katalog, gradovi_dostave: P.gradovi_dostave, min_dana_unapred: 2, kapacitet_dnevno: 0, danas: "2026-12-07", zauzeto: {}, besplatna_dostava_od: 15000 };
   const provera = proveriPrikupljeno(

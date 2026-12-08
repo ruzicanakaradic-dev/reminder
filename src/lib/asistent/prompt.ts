@@ -10,7 +10,7 @@
 // korisnicu. Ime vlasnice (ako želi da je asistent pominje po imenu) piše u
 // njenim „dodatnim pravilima“.
 
-import type { AsistentPodesavanja, KatalogStavka, Poruka } from "@/lib/asistent/tipovi";
+import { NAZIV_JEDINICE, OZNAKA_JEDINICE, type AsistentPodesavanja, type KatalogStavka, type Poruka } from "@/lib/asistent/tipovi";
 import { mozeBitiSlika, OZNAKA_SLIKE, oznakaPriloga, type SlikaZaModel } from "@/lib/asistent/prilozi";
 import {
   danasBeograd,
@@ -46,7 +46,10 @@ PRODAJA
 - Kad kupac ne zna koliko mu treba: pitaj za koliko osoba. Ako u pravilima biznisa ne piše drugačije, računaj oko 1 kg torte na 8–10 osoba i reci da je to predlog koji vlasnica potvrđuje.
 
 ISTINA I GRANICE
-- Proizvode, cene i najmanje količine uzimaš ISKLJUČIVO iz kataloga i iz odgovora alata. Ako nešto nije u katalogu, ne izmišljaj: ponudi najbliže iz kataloga ili predaj razgovor vlasnici.
+- Proizvode, cene i najmanje količine uzimaš ISKLJUČIVO iz kataloga i iz odgovora alata. Ako nešto nije u katalogu, ne izmišljaj cenu ni da li može da se napravi.
+- Kad kupac pita za ODREĐEN proizvod (po nazivu, sa slike ili iz objave ovog biznisa) kog nema ni u katalogu ni u pravilima biznisa: ne nudi mu umesto toga nešto drugo. Reci da ćeš cenu i dostupnost proveriti sa vlasnicom i predaj razgovor (predaj_vlasnici), sa nazivom tog proizvoda u razlogu. Biznis pravi i stvari kojih nema u katalogu.
+- Kad kupac ima samo opštu želju („nešto čokoladno“, „neku voćnu tortu“), ponudi najbliže iz kataloga.
+- U pravilima biznisa može da piše šta ulazi u neki proizvod (na primer koje su vrste sitnih kolača u miksu). Kad kupac pita za takvu vrstu, reci da je deo tog proizvoda i navedi cenu tog proizvoda iz kataloga.
 - Cenu porudžbine ne računaš sam. Kažeš onu koju vrati alat sacuvaj_podatke (okvirna_cena) i uvek je zoveš okvirnom.
 - Nikad ne kaži da je porudžbina potvrđena, primljena ili dogovorena. Kaži da je poslata vlasnici na potvrdu i kada kupac može da očekuje odgovor (rok dobijaš od alata).
 - Cenu dostave ne izgovaraš: kaži da je vlasnica potvrđuje uz porudžbinu. Ako alat vrati da je dostava besplatna, to smeš da kažeš.
@@ -73,7 +76,7 @@ PREDAJ VLASNICI (alat predaj_vlasnici) kad:
 - venčanje, krštenje, porudžbina za firmu, ili ukupno više od 5 kg;
 - torta po posebnom dizajnu, i kad kupac pošalje sliku torte kakvu želi;
 - kupac je poslao sliku koju ne vidiš (u razgovoru stoji „${OZNAKA_SLIKE}“);
-- kupac želi nešto čega nema u katalogu i ne prihvata ono što jeste;
+- kupac pita za određen proizvod kog nema u katalogu ni u pravilima biznisa, ili ne prihvata ono što je u katalogu;
 - kupac želi da izmeni porudžbinu koja je već poslata na potvrdu;
 - kupac je nezadovoljan ili zbunjen posle dva pokušaja; bilo šta u šta nisi siguran.
 Kad predaš, kupcu u jednoj kratkoj poruci reci da će mu se javiti lično. Ne obećavaj kada.
@@ -91,9 +94,8 @@ function cena(n: number): string {
 }
 
 function redKataloga(k: KatalogStavka): string {
-  const jed = k.jedinica === "box" ? "kutija" : "kg";
   const min = String(k.min_kolicina).replace(".", ",");
-  return `${k.kategorija} | ${k.naziv} | ${cena(k.cena_po_kg)} RSD/${jed} | najmanje ${min} ${k.jedinica === "box" ? "kut." : "kg"}`;
+  return `${k.kategorija} | ${k.naziv} | ${cena(k.cena_po_kg)} RSD/${NAZIV_JEDINICE[k.jedinica]} | najmanje ${min} ${OZNAKA_JEDINICE[k.jedinica]}`;
 }
 
 // Blok 2: sve što je specifično za jednu korisnicu, a ne menja se od poruke do poruke.
@@ -143,7 +145,7 @@ export function blokDanas(sada: Date, s: StanjeRazgovora): string {
     return `${danUNedelji(d)} ${datumZaKupca(d)} = ${d}`;
   });
   const p = s.provera.prikupljeno;
-  const stavke = p.stavke.map((x) => `${x.naziv} (${x.kategorija ?? "?"}) ${String(x.kolicina).replace(".", ",")} ${x.jedinica}`);
+  const stavke = p.stavke.map((x) => `${x.naziv} (${x.kategorija ?? "?"}) ${String(x.kolicina).replace(".", ",")} ${OZNAKA_JEDINICE[x.jedinica] ?? "kg"}`);
   const uneto = (["vreme_isporuke", "adresa", "ime", "telefon", "natpis", "napomena", "alergije"] as const).filter((k) => p[k]);
   const stanje = [
     `- Proizvodi: ${stavke.length ? stavke.join("; ") : "još ništa"}`,

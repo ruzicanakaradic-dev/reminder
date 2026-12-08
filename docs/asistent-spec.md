@@ -752,3 +752,65 @@ modelu“) i odluku iz F4 („prilozi koji nisu slika → samo oznaka“).
 **Šta nije provereno uživo:** pravi webhook sa prilogom nije viđen (sadržaj webhooka se ne loguje), pa su vrste i oblik
 uzeti iz Metine dokumentacije. Posle puštanja proveriti u logu red `prilozi: …` i `slike za model: N od M`: da li adrese
 priloga zaista stižu sa dozvoljenih domena, da li je adresa deljene objave slika ili nešto drugo, i koliko dugo adrese važe.
+
+## Dodatak: proizvodi van cenovnika (8. dec 2026, posle prvih pravih kupaca)
+
+Kupac je poslao sliku objave („Bela tajna – urme i orasi“) i pitao za cenu. Asistent je odgovorio da toga nema u katalogu
+i ponudio „najbliže“ (raw tortu). To je pogrešno dvaput: Bela tajna je jedna od vrsta u miksu sitnih kolača, a nuđenje
+nečeg drugog umesto traženog proizvoda kupca odbija. Uzrok: katalog je unet iz cenovnika, a u stvarnim porudžbinama
+(Trust App, 121 porudžbina do 8. nov 2026) ima dosta proizvoda kojih u cenovniku nema.
+
+**Jedinica „komad“ (`tipovi.ts`, `validacija.ts`, `prompt.ts`)**
+- `Jedinica = "kg" | "box" | "kom"`. `cena_po_kg` je i dalje cena JEDNE jedinice (ime polja ostaje zbog šeme).
+  Oznake na jednom mestu: `OZNAKA_JEDINICE` (kg / kut. / kom) i `NAZIV_JEDINICE` (kg / kutija / komad).
+- Komad se u nacrtu ponaša kao kutija: stavka „naziv × N“ sa ukupnom cenom, bez težine i cene po kg.
+- `katalog` je JSON, pa šema nije menjana. **Redosled puštanja:** prvo kod, pa podaci — stari kod nepoznatu jedinicu
+  čita kao `kg`, pa bi popsi ispali „150 RSD/kg“.
+
+**Pravilo za proizvod kog nema u katalogu (`prompt.ts`, „ISTINA I GRANICE“)**
+- Kupac pita za ODREĐEN proizvod (po nazivu, sa slike ili iz objave biznisa) kog nema ni u katalogu ni u dodatnim
+  pravilima → asistent NE nudi drugi proizvod, nego kaže da će cenu i dostupnost proveriti sa vlasnicom i predaje razgovor
+  (`predaj_vlasnici`, naziv proizvoda u razlogu). Cenu i dalje ne izmišlja.
+- Kupac ima samo opštu želju („nešto čokoladno“) → nudi najbliže iz kataloga, kao do sada.
+- Šta ulazi u neki proizvod (npr. vrste sitnih kolača u miksu) piše se u „dodatna pravila“; kad kupac pita za takvu
+  vrstu, asistent kaže da je deo tog proizvoda i navodi cenu tog proizvoda iz kataloga. Ovo je opšte pravilo, bez imena
+  proizvoda u statičnom promptu (multi-tenant).
+
+**Dopuna Ružicinih podešavanja (`pocketbase/dopuna_kataloga_ruzica.py`)**
+- Izvori: sve porudžbine iz Trust App-a (158 do 8. dec 2026; lokalna kopija baze + spisak u aplikaciji), Ružicina
+  prepiska sa kupcima na Instagramu i Igorove odluke od 8. dec 2026. U repo su ušli samo nazivi i cene proizvoda, bez
+  podataka o kupcima. Cena = poslednja naplaćena, osim gde je u međuvremenu podignuta sa 2.200 na 2.500.
+- **Sve se prodaje na kilogram, samo monoporcije na komad** (Igor). Raw monoporcija = 500 RSD/kom (u porudžbinama 7 i
+  10 komada, vođeno kao „1 kg = 3.500“). Dva reda „Premium monoporcije“ na kutiju iz cenovnika skripta ISKLJUČUJE (ne
+  briše). Popsi ostaju na komad (150 RSD), jer su tako i naplaćivani.
+- Dodaje 32 proizvoda kojih nema (torte, posebne torte, štrudle, kolači, žito, slano, monoporcija i popsi na komad;
+  uskršnja kutija ugašena jer je sezonska). Poređenje naziva bez dijakritika i veličine slova, plus poznati alijasi.
+- **Mesta dostave:** sva mesta od Novog Sada do Beograda, uključujući Ripanj (26 mesta; dodaju se ona kojih nema).
+  Mesto van spiska i dalje ide kao zahtev vlasnici.
+- **Dodatna pravila** (pasus se dopisuje jednom): šta ulazi u miks — Ružicin spisak iz prepiske (lešnik štangle, čoko
+  rozen sa pomorandžom, minjoni, badem kocke, pistać gnezda, bele kuglice sa malinom, Bela tajna); posni/mrsni po istoj
+  ceni; količina po broju osoba (okvirno 2,5 kg torte za 10 osoba, 2 kg sitnih kolača za 15); cena dostave se računa
+  po kilometru, uz gorivo i putarinu, a iznos potvrđuje Ružica (asistent je i dalje ne izgovara); pred praznike
+  isporuka ide određenim danima na dogovorenom mestu; dekoracija se naplaćuje posebno.
+- Cene i minimume postojećih redova, prekidač, budžet i ostala podešavanja ne dira. Drugo pokretanje ne menja ništa.
+  Bez `--primeni` samo prikazuje razliku prema stvarnom stanju; `--pregled` radi i bez baze.
+- Pokreće Igor, POSLE puštanja koda.
+
+**Šta se vidi iz Instagram prepiske (8. dec 2026)**
+- Na nalogu je uključen Instagramov automatski odgovor („Dobar dan i hvala na poruci! … Javljam Vam se lično, Ruža“,
+  sa četiri pitanja: datum, broj osoba, torta ili sitni kolači, mesto). Kad asistent radi, kupac dobija dve poruke
+  zaredom, od kojih jedna kaže da se javlja Ružica lično, a druga da je asistent. Pre F5 jedno od ta dva ugasiti.
+- Najčešće pitanje je cena po kilogramu, često kao odgovor na priču ili reklamu („mogu li da dobijem još informacija
+  o ovome?“). Ružica odgovara kratko: cena, spisak vrsta u miksu, pa pitanje za količinu i mesto.
+- Pred praznike zatvara porudžbine ranije („imam još malo mesta“) i isporučuje zbirno po gradu, na jednom mestu u
+  određeno vreme. Asistent to ne zna unapred: termin i mesto potvrđuje Ružica (pravilo je u dodatnim pravilima).
+
+**Ostalo za Ružicu (skripta namerno ne dira cene i minimume postojećih redova)**
+- Miks kolača: u katalogu je minimum 2 kg, a prodaje se i 0,5–1,5 kg (17 puta tačno 1 kg do novembra, i u decembru).
+- Ferrero i Pistać-malina: u katalogu 2.800, do oktobra naplaćivano 2.200–2.500 (Doboš je u decembru naplaćen 2.800).
+- Najmanja količina za monoporcije (upisano 6 komada) i okvirne količine po broju osoba su iz malo primera.
+- Oko polovine porudžbina je primljeno 5 ili manje dana unapred: uz pravilo od 5 dana to sve ide kao „zahtev za vlasnicu“.
+
+**Šta nije urađeno:** asistent ne računa cenu dostave (aplikacija ume da izračuna kilometre i putarinu za porudžbinu,
+ali asistent to ne koristi; iznos potvrđuje Ružica). `nadjiProizvod` i dalje ne spaja „štrudla mak“ sa „Štrudla sa
+makom“ (traži „sa“); model po pravilu šalje naziv iz kataloga.
