@@ -162,7 +162,8 @@ test("webhook: korisnica se određuje iz entry.id, nikad iz teksta poruke", () =
 
 test("webhook: više poruka u jednom pozivu", () => {
   const telo = webhook({ text: "prva" });
-  telo.entry[0].messaging.push({ ...telo.entry[0].messaging[0], message: { mid: "mid.2", text: "druga" } });
+  const poruke = telo.entry[0].messaging as Record<string, unknown>[];
+  poruke.push({ ...poruke[0], message: { mid: "mid.2", text: "druga" } });
   assert.deepEqual(parsirajWebhook(telo).map((d) => d.mid), ["mid.1", "mid.2"]);
 });
 

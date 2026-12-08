@@ -25,6 +25,7 @@ import {
   tekstRazloga,
   unosZaPotvrdu,
 } from "@/lib/asistent/nacrt-pravila";
+import { posaljiKupcu } from "@/lib/asistent/kanali/instagram";
 
 // Nacrti porudžbina na ekranu vlasnice (docs/asistent-spec.md §6, F3).
 //
@@ -48,9 +49,15 @@ export type NacrtSaRazgovorom = {
 
 export type NacrtDetalj = NacrtSaRazgovorom & { poruke: Poruka[] };
 
-// Kako je poruka stigla do kupca. U F3 još nema kanala napolje: poruka se
-// prikazuje vlasnici („biće poslato“), a u test chatu se upisuje u prepisku.
-export type Isporuka = "test_chat" | "ceka_kanal";
+// Kako je poruka stigla do kupca:
+//   test_chat    — upisana u test chat (proba);
+//   poslato      — poslata kupcu u Instagram DM;
+//   prozor       — NIJE poslata: prošlo je više od 24 h od poslednje poruke kupca;
+//   nema_veze    — NIJE poslata: Instagram nalog nije povezan (ili je veza istekla);
+//   nije_poslato — NIJE poslata: slanje nije uspelo;
+//   ceka_kanal   — razgovor nema kanal ka kupcu.
+// Kad nije poslata, ekran nudi tekst za kopiranje i kaže zašto.
+export type Isporuka = "test_chat" | "poslato" | "prozor" | "nema_veze" | "nije_poslato" | "ceka_kanal";
 
 function izZapisa(r: Rec): NacrtSaRazgovorom {
   const prosiren = (r.expand as { razgovor?: Rec } | undefined)?.razgovor;
@@ -217,8 +224,9 @@ function moraDaCeka(z: NacrtSaRazgovorom): void {
   if (z.nacrt.status !== "na_cekanju") throw new KorisnickaGreska(VEC_RESENO[z.nacrt.status]);
 }
 
-// Posle odluke: beleška u prepisci i, gde kanal postoji, poruka kupcu. Ništa
-// odavde ne sme da obori odluku koja je već upisana, pa se greška samo beleži.
+// Posle odluke: beleška u prepisci i poruka kupcu (Instagram: stvarno slanje;
+// test chat: upis u prepisku). Ništa odavde ne sme da obori odluku koja je već
+// upisana — ni neuspelo slanje — pa se greška samo beleži.
 async function posleOdluke(
   razgovor: Razgovor,
   o: { beleska: string; poruka: string; novaPorudzbina: boolean }
@@ -235,6 +243,17 @@ async function posleOdluke(
       // Test chat je sam sebi kanal: poruka vlasnice se vidi u probi.
       await upisiPoruku(ctx.userId, razgovor.id, { smer: "ruzica", tekst: o.poruka });
       isporuka = "test_chat";
+    } else if (o.poruka && razgovor.kanal === "instagram") {
+      // Instagram: poruka se stvarno šalje, ako Meta to još dozvoljava (prozor 24 h).
+      // posaljiKupcu ne baca; odluka o nacrtu je već upisana i ne zavisi od slanja.
+      const s = await posaljiKupcu(ctx.userId, razgovor, o.poruka);
+      if (s.poslato) {
+        isporuka = "poslato";
+        await upisiPoruku(ctx.userId, razgovor.id, { smer: "ruzica", tekst: o.poruka, mid: s.mid || undefined });
+      } else {
+        isporuka = s.razlog === "prozor" ? "prozor" : s.razlog === "nema_veze" ? "nema_veze" : "nije_poslato";
+        await upisiPoruku(ctx.userId, razgovor.id, { smer: "sistem", tekst: `Poruka kupcu nije poslata (${s.opis}).` });
+      }
     }
   } catch {
     console.error("[asistent] stanje razgovora posle odluke o nacrtu nije upisano");

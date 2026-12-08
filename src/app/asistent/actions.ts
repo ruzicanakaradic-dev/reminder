@@ -14,6 +14,10 @@ import {
 import type { AsistentPodesavanja, RezimRazgovora, SirovUnosPodesavanja } from "@/lib/asistent/tipovi";
 import { razumljivaPoruka, type Rezultat } from "@/lib/greske";
 import { orderInputIzForme } from "@/lib/porudzbina-forma";
+import { pbUserVerified } from "@/lib/pb/server";
+import { odgovoriKupcu, postaviRezim } from "@/lib/asistent/razgovori";
+import { prekiniVezu } from "@/lib/asistent/kanali/instagram";
+import { KorisnickaGreska } from "@/lib/greske";
 
 // Čuva podešavanja asistenta prijavljene korisnice. Vraća Rezultat umesto
 // bacanja greške (u produkciji Next.js sakriva poruku bačene greške); puna
@@ -91,5 +95,38 @@ export async function rezimRazgovoraAction(nacrtId: string, rezim: "ruzica" | "b
     const novi = await postaviRezimRazgovora(String(nacrtId), rezim);
     revalidatePath("/asistent");
     return novi;
+  });
+}
+
+// ── Razgovori (F4) ─────────────────────────────────────────────────
+
+// Preuzmi / Vrati asistentu / Pauza, sa ekrana razgovora.
+export async function rezimRazgovoraPoIdAction(razgovorId: string, rezim: RezimRazgovora): Promise<Rezultat<RezimRazgovora>> {
+  return pokusaj("rezimRazgovoraPoId", async () => {
+    const novi = await postaviRezim(String(razgovorId), rezim);
+    revalidatePath("/asistent");
+    return novi;
+  });
+}
+
+export type PoslataPoruka = { id: string; tekst: string; rezim: RezimRazgovora };
+
+// Ručni odgovor kupcu u Instagram DM (samo dok je prozor od 24 h otvoren).
+export async function odgovoriKupcuAction(razgovorId: string, tekst: string): Promise<Rezultat<PoslataPoruka>> {
+  return pokusaj("odgovoriKupcu", async () => {
+    const { poruka, rezim } = await odgovoriKupcu(String(razgovorId), tekst);
+    revalidatePath("/asistent");
+    return { id: poruka.id, tekst: poruka.tekst, rezim };
+  });
+}
+
+// „Prekini vezu“ sa Instagramom: asistent posle toga ne prima ni ne šalje poruke.
+export async function prekiniIgVezuAction(): Promise<Rezultat<true>> {
+  return pokusaj("prekiniIgVezu", async () => {
+    const ctx = await pbUserVerified();
+    if (!ctx) throw new KorisnickaGreska("Prijava je istekla. Prijavi se ponovo.");
+    await prekiniVezu(ctx.userId);
+    revalidatePath("/asistent");
+    return true as const;
   });
 }

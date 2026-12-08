@@ -1970,6 +1970,15 @@
         "primaryKey": false
       },
       {
+        "id": "bool1478373796",
+        "name": "podsetnik_poslat",
+        "type": "bool",
+        "system": false,
+        "hidden": false,
+        "presentable": false,
+        "required": false
+      },
+      {
         "id": "autodate0000134",
         "name": "created",
         "type": "autodate",

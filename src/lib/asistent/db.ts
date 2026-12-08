@@ -16,6 +16,7 @@ import {
   type SmerPoruke,
   type StatusNacrta,
 } from "@/lib/asistent/tipovi";
+import { KorisnickaGreska } from "@/lib/greske";
 import { DEFAULT_SETTINGS } from "@/lib/transport";
 import { podesavanjaIzZapisa, trenutak } from "@/lib/asistent/validacija";
 
@@ -241,6 +242,8 @@ export type IzmeneRazgovora = Partial<{
   prozor_do: string | null;
   follow_up_poslat: boolean;
   kupac_ime: string | null;
+  kupac_username: string | null;
+  izvor: string | null;
 }>;
 
 export async function izmeniRazgovor(userId: string, razgovorId: string, izmene: IzmeneRazgovora): Promise<void> {
@@ -421,4 +424,174 @@ export async function upisiTrosak(userId: string, usd: number, mesec: string): P
   }
   await pb.collection("asistent_podesavanja").update(r.id, { potroseno_usd: usd, potroseno_mesec: mesec });
   return { pre: 0, posle: usd };
+}
+
+// ── Instagram veza (ig_veze) ───────────────────────────────────────
+// `access_token` je tajna: ove funkcije ga vraćaju samo kodu koji zove
+// Instagram API (kanali/instagram*.ts, cron). Nikad u odgovor rute, nikad u log.
+
+export type IgVeza = {
+  id: string;
+  userId: string;
+  ig_user_id: string;
+  ig_username: string | null;
+  token: string;
+  token_istice: string | null;
+};
+
+function igVezaIzZapisa(r: Rec): IgVeza {
+  return {
+    id: r.id,
+    userId: String(r.user ?? ""),
+    ig_user_id: String(r.ig_user_id ?? ""),
+    ig_username: s(r.ig_username),
+    token: String(r.access_token ?? ""),
+    token_istice: s(r.token_istice),
+  };
+}
+
+// IZUZETAK od pravila „svaki upit kroz zaKorisnicu()“ — i jedino mesto gde se
+// korisnica tek ODREĐUJE: webhook zna samo Instagram nalog (entry.id), a
+// `ig_user_id` je jedinstven u celoj kolekciji. Sve posle ovoga ide sa
+// `userId` iz vraćenog zapisa.
+export async function vezaPoIgNalogu(igUserId: string): Promise<IgVeza | null> {
+  if (!igUserId) return null;
+  const pb = await pbAdmin();
+  const res = await pb.collection("ig_veze").getList(1, 1, {
+    filter: pb.filter("ig_user_id = {:ig}", { ig: igUserId }),
+    skipTotal: true,
+  });
+  const r = res.items[0] as Rec | undefined;
+  const veza = r ? igVezaIzZapisa(r) : null;
+  return veza && veza.userId && veza.token ? veza : null;
+}
+
+export async function vezaKorisnice(userId: string): Promise<IgVeza | null> {
+  const pb = await pbAdmin();
+  const res = await pb.collection("ig_veze").getList(1, 1, { filter: zaKorisnicu(pb, userId), skipTotal: true });
+  const r = res.items[0] as Rec | undefined;
+  return r ? igVezaIzZapisa(r) : null;
+}
+
+export type NovaIgVeza = { ig_user_id: string; ig_username: string; access_token: string; token_istice: string; webhook_aktivan: boolean };
+
+// Upisuje vezu korisnice (jedna po korisnici; ponovno povezivanje je zamenjuje).
+// Instagram nalog koji je već povezan sa DRUGIM nalogom aplikacije se odbija.
+export async function sacuvajIgVezu(userId: string, v: NovaIgVeza): Promise<void> {
+  const pb = await pbAdmin();
+  const zauzet = await pb.collection("ig_veze").getList(1, 1, {
+    filter: pb.filter("ig_user_id = {:ig} && user != {:uid}", { ig: v.ig_user_id, uid: userId }),
+    fields: "id",
+    skipTotal: true,
+  });
+  if (zauzet.items.length > 0) {
+    throw new KorisnickaGreska("Ovaj Instagram nalog je već povezan sa drugim nalogom u aplikaciji.");
+  }
+  const postojece = await pb.collection("ig_veze").getFullList({ filter: zaKorisnicu(pb, userId), fields: "id" });
+  const [prva, ...visak] = postojece as Rec[];
+  for (const r of visak) await pb.collection("ig_veze").delete(r.id);
+  if (prva) await pb.collection("ig_veze").update(prva.id, v);
+  else await pb.collection("ig_veze").create({ user: userId, ...v });
+}
+
+export async function izmeniIgVezu(
+  userId: string,
+  izmene: Partial<Pick<NovaIgVeza, "access_token" | "token_istice" | "webhook_aktivan">>
+): Promise<void> {
+  const pb = await pbAdmin();
+  const res = await pb.collection("ig_veze").getList(1, 1, { filter: zaKorisnicu(pb, userId), fields: "id", skipTotal: true });
+  const r = res.items[0] as Rec | undefined;
+  if (r) await pb.collection("ig_veze").update(r.id, izmene);
+}
+
+export async function obrisiIgVezu(userId: string): Promise<void> {
+  const pb = await pbAdmin();
+  const sve = await pb.collection("ig_veze").getFullList({ filter: zaKorisnicu(pb, userId), fields: "id" });
+  for (const r of sve as Rec[]) await pb.collection("ig_veze").delete(r.id);
+}
+
+// ── Poruke: provera po Instagram id-ju ─────────────────────────────
+
+// Da li je poruka sa ovim `mid` već upisana (Meta ponavlja webhook; echo naše poruke).
+export async function porukaPostoji(userId: string, mid: string): Promise<boolean> {
+  if (!mid) return false;
+  const pb = await pbAdmin();
+  const res = await pb.collection("poruke").getList(1, 1, {
+    filter: zaKorisnicu(pb, userId, "mid = {:mid}", { mid }),
+    fields: "id",
+    skipTotal: true,
+  });
+  return res.items.length > 0;
+}
+
+// ── Pozadinski posao (cron /api/cron/asistent) ─────────────────────
+// Cron radi za sve korisnice redom: prvo spisak korisnica, pa za svaku
+// isti upiti sa `zaKorisnicu()` kao i svuda. `userId` ovde dolazi iz samog zapisa.
+
+const pbDatum = (d: Date | string) => new Date(d).toISOString().replace("T", " ");
+
+// IZUZETAK (kao vezaPoIgNalogu): spisak korisnica koje imaju asistenta.
+export async function korisniceSaAsistentom(): Promise<string[]> {
+  const pb = await pbAdmin();
+  const svi = await pb.collection("asistent_podesavanja").getFullList({ fields: "user" });
+  return [...new Set((svi as unknown as { user?: string }[]).map((r) => String(r.user ?? "")).filter(Boolean))];
+}
+
+// Razgovori u kojima je kupac poslednji put pisao u zadatom periodu, a
+// follow-up još nije poslat. Konačnu odluku donosi `odlukaOFollowUpu()`.
+export async function kandidatiZaFollowUp(userId: string, od: Date, doTrenutka: Date): Promise<Razgovor[]> {
+  const pb = await pbAdmin();
+  const res = await pb.collection("razgovori").getList(1, 50, {
+    filter: zaKorisnicu(
+      pb,
+      userId,
+      'kanal = "instagram" && rezim = "bot" && follow_up_poslat = false && poslednja_kupac >= {:od} && poslednja_kupac <= {:do}',
+      { od: pbDatum(od), do: pbDatum(doTrenutka) }
+    ),
+    sort: "poslednja_kupac",
+    skipTotal: true,
+  });
+  return (res.items as Rec[]).map(razgovorIzZapisa);
+}
+
+export type NacrtZaOdrzavanje = {
+  nacrt: Nacrt;
+  kanal: Kanal | null;
+  // undefined = baza još nema polje `podsetnik_poslat` (šema nije uvezena)
+  podsetnik_poslat: boolean | undefined;
+};
+
+export async function nacrtiNaCekanjuKorisnice(userId: string): Promise<NacrtZaOdrzavanje[]> {
+  const pb = await pbAdmin();
+  const svi = await pb.collection("nacrti_porudzbina").getFullList({
+    filter: zaKorisnicu(pb, userId, 'status = "na_cekanju"'),
+    expand: "razgovor",
+  });
+  return (svi as Rec[]).map((r) => {
+    const razgovor = (r.expand as { razgovor?: Rec } | undefined)?.razgovor;
+    return {
+      nacrt: nacrtIzZapisa(r),
+      kanal: razgovor ? izbor(razgovor.kanal, KANALI, "instagram") : null,
+      podsetnik_poslat: typeof r.podsetnik_poslat === "boolean" ? r.podsetnik_poslat : undefined,
+    };
+  });
+}
+
+export async function oznaciNacrt(userId: string, nacrtId: string, izmene: { status?: "istekao"; podsetnik_poslat?: true }): Promise<void> {
+  const pb = await pbAdmin();
+  await obavezanZapis(pb, "nacrti_porudzbina", userId, nacrtId);
+  await pb.collection("nacrti_porudzbina").update(nacrtId, izmene);
+}
+
+// Briše poruke korisnice starije od granice (najviše `najvise` po pozivu). Vraća broj obrisanih.
+export async function obrisiStarePoruke(userId: string, granica: string, najvise: number): Promise<number> {
+  const pb = await pbAdmin();
+  const res = await pb.collection("poruke").getList(1, najvise, {
+    filter: zaKorisnicu(pb, userId, "created < {:granica}", { granica }),
+    fields: "id",
+    sort: "created",
+    skipTotal: true,
+  });
+  for (const r of res.items as Rec[]) await pb.collection("poruke").delete(r.id);
+  return res.items.length;
 }
