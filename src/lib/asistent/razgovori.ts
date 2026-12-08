@@ -3,10 +3,22 @@ import { ClientResponseError } from "pocketbase";
 import { KorisnickaGreska } from "@/lib/greske";
 import { pbUser, pbUserVerified } from "@/lib/pb/server";
 import type { Poruka, Razgovor, RezimRazgovora } from "@/lib/asistent/tipovi";
-import { izmeniRazgovor, porukaIzZapisa, razgovorIzZapisa, upisiPoruku, type Rec } from "@/lib/asistent/db";
+import {
+  izmeniRazgovor,
+  nacrtNaCekanju,
+  napraviNacrt,
+  podesavanjaAkoPostoje,
+  porukaIzZapisa,
+  postavkeBiznisa,
+  razgovorIzZapisa,
+  upisiPoruku,
+  zauzetostPoDanima,
+  type Rec,
+} from "@/lib/asistent/db";
 import { igStanje, posaljiKupcu, type IgStanje } from "@/lib/asistent/kanali/instagram";
 import { prozorOtvoren, rezimPosleRucnePoruke } from "@/lib/asistent/kanali/instagram-pravila";
-import { MAX_PORUKA_KUPCU } from "@/lib/asistent/nacrt-pravila";
+import { MAX_PORUKA_KUPCU, imaPrikupljenog, nacrtIzRazgovora, sazetakPrikupljenog } from "@/lib/asistent/nacrt-pravila";
+import { DANA_PRETRAGE, danasBeograd, dodajDane } from "@/lib/asistent/validacija";
 import { opisPriloga } from "@/lib/asistent/prilozi";
 
 // Tab „Razgovori“ (docs/asistent-spec.md §6, F4): razgovori sa kupcima na
@@ -81,6 +93,9 @@ export type RazgovorDetalj = {
   poruke: Poruka[];
   prozorOtvoren: boolean;
   nacrtId: string | null;
+  // Šta je asistent do sada prikupio („Reforma 2 kg · 12.12.2026.“); "" = ništa.
+  // Od toga vlasnica može sama da napravi nacrt kad ga asistent nije poslao.
+  prikupljeno: string;
 };
 
 export async function ucitajRazgovor(id: string): Promise<RazgovorDetalj | null> {
@@ -100,6 +115,7 @@ export async function ucitajRazgovor(id: string): Promise<RazgovorDetalj | null>
     poruke: (poruke.items as Rec[]).map(porukaIzZapisa).reverse(),
     prozorOtvoren: prozorOtvoren(z.razgovor.prozor_do),
     nacrtId: (nacrti.items[0] as Rec | undefined)?.id ?? null,
+    prikupljeno: imaPrikupljenog(z.razgovor.prikupljeno) ? sazetakPrikupljenog(z.razgovor.prikupljeno) : "",
   };
 }
 
@@ -124,6 +140,39 @@ export async function postaviRezim(razgovorId: string, rezim: RezimRazgovora): P
   await izmeniRazgovor(userId, z.razgovor.id, { rezim, rezim_do: null });
   await upisiPoruku(userId, z.razgovor.id, { smer: "sistem", tekst: BELESKE[rezim] });
   return rezim;
+}
+
+// „Napravi nacrt“ sa ekrana razgovora: od onoga što je asistent prikupio pravi
+// nacrt na čekanju i kad ga asistent nije poslao (predao je razgovor, stao na
+// pola, proizvod nije u katalogu). Nacrt NIJE porudžbina: vlasnica ga dopuni i
+// potvrdi na ekranu nacrta, kroz istu formu i istu proveru kao svaki drugi.
+// Ako nacrt već čeka, vraća njega (dva dodira ne prave dva nacrta).
+export async function napraviNacrtIzRazgovora(razgovorId: string): Promise<string> {
+  const z = await svojRazgovor(razgovorId);
+  if (!z || z.razgovor.kanal !== "instagram") throw new KorisnickaGreska("Razgovor nije pronađen.");
+  const userId = await proverena();
+  const postojeci = await nacrtNaCekanju(userId, z.razgovor.id);
+  if (postojeci) return postojeci.id;
+  const podesavanja = await podesavanjaAkoPostoje(userId);
+  if (!podesavanja) throw new KorisnickaGreska("Asistent nije podešen za ovaj nalog.");
+  const danas = danasBeograd();
+  const [biznis, zauzeto] = await Promise.all([
+    postavkeBiznisa(userId),
+    podesavanja.kapacitet_dnevno > 0 ? zauzetostPoDanima(userId, danas, dodajDane(danas, 365 + DANA_PRETRAGE)) : {},
+  ]);
+  const nacrt = nacrtIzRazgovora(z.razgovor.prikupljeno, {
+    katalog: podesavanja.katalog,
+    gradovi_dostave: podesavanja.gradovi_dostave,
+    min_dana_unapred: podesavanja.min_dana_unapred,
+    kapacitet_dnevno: podesavanja.kapacitet_dnevno,
+    danas,
+    zauzeto,
+    besplatna_dostava_od: biznis.besplatna_dostava_od,
+  });
+  if (!nacrt) throw new KorisnickaGreska("U ovom razgovoru još nema podataka za nacrt. Porudžbinu možeš da uneseš ručno.");
+  const upisan = await napraviNacrt(userId, z.razgovor.id, nacrt.podaci, nacrt.okvirna_cena);
+  await upisiPoruku(userId, z.razgovor.id, { smer: "sistem", tekst: "Nacrt porudžbine je napravljen ručno iz razgovora." });
+  return upisan.id;
 }
 
 export type IshodOdgovora = { poruka: Poruka; rezim: RezimRazgovora };

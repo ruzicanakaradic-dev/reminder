@@ -4,8 +4,19 @@
 
 import { KorisnickaGreska } from "@/lib/greske";
 import { STATUS_ORDER, type Order, type OrderInput } from "@/lib/types";
-import type { Kanal, NacrtPodaci } from "@/lib/asistent/tipovi";
-import { DANA_PRETRAGE, datumZaKupca, dodajDane, jeDatum, trenutak, type PravilaDatuma } from "@/lib/asistent/validacija";
+import { OZNAKA_JEDINICE, type Kanal, type NacrtPodaci, type PrikupljenaPolja, type PrikupljenaStavka } from "@/lib/asistent/tipovi";
+import {
+  DANA_PRETRAGE,
+  datumZaKupca,
+  dodajDane,
+  jeDatum,
+  nacrtIzPrikupljenog,
+  nadjiProizvod,
+  proveriPrikupljeno,
+  trenutak,
+  type PravilaDatuma,
+  type PravilaPorudzbine,
+} from "@/lib/asistent/validacija";
 
 // ── Test nacrt ─────────────────────────────────────────────────────
 
@@ -174,6 +185,80 @@ export function porukaOdbijanja(sablon: string, p: PodaciZaSablon, predlog: stri
   const osnova = popuniSablon(sablon, p);
   if (!predlog) return osnova;
   return `${osnova}\nNajbliži slobodan termin je ${datumZaKupca(predlog)}`.trim();
+}
+
+// ── Nacrt koji vlasnica pravi sama, iz razgovora ───────────────────
+// Asistent šalje nacrt samo kad je SVE prikupljeno i po pravilima. Kad razgovor
+// preda vlasnici (ili stane na pola), ono što je do tada prikupio ostaje u
+// razgovoru. Od toga vlasnica pravi nacrt jednim dodirom, dopuni ga na ekranu
+// nacrta i potvrdi kao i svaki drugi. Zato ovde ništa nije obavezno osim da
+// nečeg ima: šta fali piše na vrhu nacrta (`za_odluku`), a konačnu proveru radi
+// forma porudžbine pri potvrdi.
+
+const NAZIV_POLJA: Record<string, string> = {
+  stavke: "proizvod i količina",
+  datum_isporuke: "datum isporuke",
+  nacin: "dostava ili lično preuzimanje",
+  grad: "grad",
+  adresa: "adresa",
+  ime: "ime kupca",
+  telefon: "telefon",
+};
+
+const cist = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+
+// Ima li u razgovoru ičeg od čega može da se napravi nacrt.
+export function imaPrikupljenog(p: PrikupljenaPolja | null | undefined): boolean {
+  if (!p) return false;
+  return (p.stavke ?? []).length > 0 || Boolean(cist(p.datum_isporuke) || cist(p.ime) || cist(p.telefon));
+}
+
+const kolicina = (s: PrikupljenaStavka): string => (s.kolicina > 0 ? ` ${String(s.kolicina).replace(".", ",")} ${OZNAKA_JEDINICE[s.jedinica] ?? ""}`.trimEnd() : "");
+
+// „Reforma 2 kg · 12.12.2026. · lično preuzimanje · Ana“ — za karticu na ekranu razgovora.
+export function sazetakPrikupljenog(p: PrikupljenaPolja | null | undefined): string {
+  if (!p) return "";
+  const datum = cist(p.datum_isporuke);
+  return [
+    (p.stavke ?? []).map((s) => `${s.naziv}${kolicina(s)}`).join(", "),
+    datum && jeDatum(datum) ? datumZaKupca(datum) : "",
+    p.nacin === "preuzimanje" ? "lično preuzimanje" : p.nacin === "dostava" ? ["dostava", cist(p.grad)].filter(Boolean).join(" ") : "",
+    cist(p.ime),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+// Prikupljeni podaci → nacrt, i kad nisu potpuni. Cene su iz kataloga; proizvod
+// kog nema u katalogu ostaje pod nazivom iz razgovora, bez cene (upisuje je vlasnica).
+// null = nema od čega da se pravi.
+export function nacrtIzRazgovora(prikupljeno: PrikupljenaPolja, pravila: PravilaPorudzbine): { podaci: NacrtPodaci; okvirna_cena: number | null } | null {
+  if (!imaPrikupljenog(prikupljeno)) return null;
+  const provera = proveriPrikupljeno(prikupljeno, pravila);
+  const stavke: PrikupljenaStavka[] = (prikupljeno.stavke ?? []).map((s) => {
+    const nadjeno = nadjiProizvod(pravila.katalog, s.naziv, s.kategorija);
+    const k = nadjeno.vrsta === "nadjen" ? nadjeno.stavka : null;
+    const kol = Number.isFinite(s.kolicina) && s.kolicina > 0 ? s.kolicina : 0;
+    return k ? { naziv: k.naziv, kategorija: k.kategorija, kolicina: kol, jedinica: k.jedinica } : { ...s, kolicina: kol };
+  });
+  // Neispravan datum ne ide u formu (polje za datum ga ne bi ni prikazalo), a
+  // prošao ni u nacrt: nacrt sa prošlim datumom cron odmah označi kao istekao.
+  const datum = cist(prikupljeno.datum_isporuke);
+  const polja: PrikupljenaPolja = { ...provera.prikupljeno, stavke, datum_isporuke: jeDatum(datum) && datum >= pravila.danas ? datum : undefined };
+  const fali = [...new Set(provera.fali.map((f) => NAZIV_POLJA[f.polje] ?? f.polje))];
+  const zaOdluku = [
+    ...provera.za_odluku,
+    fali.length
+      ? `Nacrt je napravljen ručno iz razgovora, asistent ga nije poslao. Proveri pre potvrde: ${fali.join(", ")}.`
+      : "Nacrt je napravljen ručno iz razgovora, asistent ga nije poslao.",
+  ];
+  const podaci = nacrtIzPrikupljenog(polja, pravila.katalog, pravila.danas, zaOdluku);
+  // Stavka bez količine: ostaje samo naziv (i cena po jedinici), bez „× 0“ i bez iznosa 0.
+  const items = (podaci.items ?? []).map((i, n) => (stavke[n].kolicina > 0 ? i : { ...i, naziv: stavke[n].naziv, tezina_kg: null, total: null }));
+  return {
+    podaci: { ...podaci, items, proizvod: items.map((i) => i.naziv).join(", ") },
+    okvirna_cena: provera.okvirna_cena,
+  };
 }
 
 // Kratak opis nacrta za push obaveštenje i karticu („Ana · Reforma · 12.12.2026.“).

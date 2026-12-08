@@ -15,7 +15,7 @@ export default async function RazgovorPage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   const detalj = await ucitajRazgovor(id);
   if (!detalj) notFound();
-  const { razgovor, poruke, prozorOtvoren, nacrtId } = detalj;
+  const { razgovor, poruke, prozorOtvoren, nacrtId, prikupljeno } = detalj;
 
   return (
     <RazgovorEkran
@@ -27,6 +27,7 @@ export default async function RazgovorPage({ params }: { params: Promise<{ id: s
       prozorOtvoren={prozorOtvoren}
       kupacPisao={razgovor.poslednja_kupac ? preKoliko(razgovor.poslednja_kupac) : null}
       nacrtId={nacrtId}
+      prikupljeno={prikupljeno}
       poruke={poruke.map((m) => ({
         id: m.id,
         smer: m.smer,

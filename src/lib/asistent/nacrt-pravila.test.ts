@@ -4,18 +4,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { KorisnickaGreska } from "@/lib/greske";
 import type { OrderInput } from "@/lib/types";
-import type { NacrtPodaci } from "@/lib/asistent/tipovi";
+import type { NacrtPodaci, PrikupljenaPolja } from "@/lib/asistent/tipovi";
+import type { PravilaPorudzbine } from "@/lib/asistent/validacija";
 import { DEFAULT_ASISTENT_PODESAVANJA } from "@/lib/asistent/tipovi";
 import { orderInputIzForme } from "@/lib/porudzbina-forma";
 import {
   OZNAKA_ASISTENTA,
+  imaPrikupljenog,
   jeTestNacrt,
+  nacrtIzRazgovora,
   nacrtKaoPorudzbina,
   popuniSablon,
   preKoliko,
   porukaOdbijanja,
   predlogDatuma,
   sazetakNacrta,
+  sazetakPrikupljenog,
   tekstRazloga,
   unosZaPotvrdu,
 } from "@/lib/asistent/nacrt-pravila";
@@ -207,4 +211,108 @@ test("pre koliko je nacrt stigao", () => {
   assert.equal(preKoliko("2026-12-03 10:00:00.000Z", sada), "pre 4 dana");
   assert.equal(preKoliko("2026-11-20 10:00:00.000Z", sada), "20.11.2026.");
   assert.equal(preKoliko("", sada), "");
+});
+
+// ── Nacrt koji vlasnica pravi iz razgovora ─────────────────────────
+
+const PRAVILA_RAZGOVORA: PravilaPorudzbine = {
+  katalog: [
+    { kategorija: "Klasične torte", naziv: "Reforma", cena_po_kg: 2500, min_kolicina: 2, jedinica: "kg", aktivan: true },
+    { kategorija: "Monoporcije", naziv: "Raw monoporcija", cena_po_kg: 500, min_kolicina: 6, jedinica: "kom", aktivan: true },
+  ],
+  gradovi_dostave: ["Beograd", "Novi Sad"],
+  min_dana_unapred: 5,
+  kapacitet_dnevno: 0,
+  danas: "2026-12-08",
+  zauzeto: {},
+  besplatna_dostava_od: 0,
+};
+
+test("nacrt iz razgovora: potpuni podaci daju isti nacrt kao kad ga šalje asistent", () => {
+  const prikupljeno: PrikupljenaPolja = {
+    stavke: [{ naziv: "reforma", kolicina: 2, jedinica: "kg" }],
+    datum_isporuke: "2026-12-20",
+    nacin: "preuzimanje",
+    ime: "Ana Anić",
+    telefon: "064 123 45 67",
+  };
+  const n = nacrtIzRazgovora(prikupljeno, PRAVILA_RAZGOVORA);
+  assert.ok(n);
+  assert.equal(n.okvirna_cena, 5000);
+  assert.equal(n.podaci.proizvod, "Reforma");
+  assert.equal(n.podaci.kupac_ime, "Ana Anić");
+  assert.equal(n.podaci.kupac_telefon, "+381641234567");
+  assert.equal(n.podaci.datum_isporuke, "2026-12-20");
+  assert.equal(n.podaci.licno_preuzimanje, true);
+  assert.deepEqual(n.podaci.items, [{ naziv: "Reforma", tezina_kg: 2, cena_po_kg: 2500, total: 5000 }]);
+  // vlasnica vidi da nacrt nije poslao asistent; ništa ne fali, pa nema spiska za proveru
+  assert.deepEqual(n.podaci.za_odluku, ["Nacrt je napravljen ručno iz razgovora, asistent ga nije poslao."]);
+  // forma porudžbine ga prima kao i svaki drugi nacrt
+  assert.equal(nacrtKaoPorudzbina(n.podaci).proizvod, "Reforma");
+});
+
+test("nacrt iz razgovora: nepotpuni podaci prolaze, a na vrhu piše šta treba proveriti", () => {
+  const n = nacrtIzRazgovora(
+    {
+      stavke: [
+        { naziv: "Torta sa jagodama", kolicina: 3, jedinica: "kg" }, // nema je u katalogu
+        { naziv: "Raw monoporcija", kolicina: 0, jedinica: "kom" }, // količina još nije poznata
+      ],
+      datum_isporuke: "2026-12-10", // kraći rok od redovnog
+      nacin: "dostava",
+      grad: "Ruma", // van spiska
+    },
+    PRAVILA_RAZGOVORA
+  );
+  assert.ok(n);
+  assert.equal(n.okvirna_cena, null);
+  assert.deepEqual(n.podaci.items, [
+    { naziv: "Torta sa jagodama", tezina_kg: 3, cena_po_kg: null, total: null },
+    { naziv: "Raw monoporcija", tezina_kg: null, cena_po_kg: null, total: null },
+  ]);
+  assert.equal(n.podaci.proizvod, "Torta sa jagodama, Raw monoporcija");
+  assert.equal(n.podaci.kupac_ime, "");
+  assert.equal(n.podaci.grad, "Ruma");
+  const zaOdluku = n.podaci.za_odluku ?? [];
+  assert.match(zaOdluku.join(" "), /Kraći rok/);
+  assert.match(zaOdluku.join(" "), /Ruma/);
+  assert.match(zaOdluku.at(-1) ?? "", /Proveri pre potvrde: proizvod i količina, adresa, ime kupca, telefon\./);
+  // nepotpun nacrt ne može da postane porudžbina dok ga vlasnica ne dopuni na formi
+  assert.throws(() => unosZaPotvrdu(n.podaci), KorisnickaGreska);
+  // a kad ga dopuni, `za_odluku` ne ulazi u porudžbinu ni ovde
+  assert.equal("za_odluku" in unosZaPotvrdu({ ...n.podaci, kupac_ime: "Ana" }), false);
+});
+
+test("nacrt iz razgovora: neispravan datum se ne prenosi, prazan razgovor ne daje nacrt", () => {
+  const n = nacrtIzRazgovora({ stavke: [], ime: "Ana", datum_isporuke: "sutra" }, PRAVILA_RAZGOVORA);
+  assert.ok(n);
+  assert.equal(n.podaci.datum_isporuke, "");
+  assert.match((n.podaci.za_odluku ?? []).join(" "), /datum isporuke/);
+  // prošao datum takođe: nacrt sa njim bi odmah istekao
+  const prosao = nacrtIzRazgovora({ stavke: [{ naziv: "Reforma", kolicina: 2, jedinica: "kg" }], datum_isporuke: "2026-12-01" }, PRAVILA_RAZGOVORA);
+  assert.equal(prosao?.podaci.datum_isporuke, "");
+  assert.match((prosao?.podaci.za_odluku ?? []).join(" "), /datum isporuke/);
+  assert.equal(nacrtIzRazgovora({ stavke: [] }, PRAVILA_RAZGOVORA), null);
+  assert.equal(nacrtIzRazgovora({ stavke: [], napomena: "bez šećera" }, PRAVILA_RAZGOVORA), null);
+  assert.equal(imaPrikupljenog(null), false);
+  assert.equal(imaPrikupljenog({ stavke: [], telefon: " " }), false);
+  assert.equal(imaPrikupljenog({ stavke: [], telefon: "064" }), true);
+});
+
+test("sažetak prikupljenog: proizvodi, datum, način i ime", () => {
+  assert.equal(
+    sazetakPrikupljenog({
+      stavke: [
+        { naziv: "Reforma", kolicina: 2.5, jedinica: "kg" },
+        { naziv: "Raw monoporcija", kolicina: 6, jedinica: "kom" },
+      ],
+      datum_isporuke: "2026-12-20",
+      nacin: "dostava",
+      grad: "Beograd",
+      ime: "Ana",
+    }),
+    "Reforma 2,5 kg, Raw monoporcija 6 kom · 20.12.2026. · dostava Beograd · Ana"
+  );
+  assert.equal(sazetakPrikupljenog({ stavke: [{ naziv: "Reforma", kolicina: 0, jedinica: "kg" }], nacin: "preuzimanje" }), "Reforma · lično preuzimanje");
+  assert.equal(sazetakPrikupljenog(null), "");
 });

@@ -15,7 +15,7 @@ import type { AsistentPodesavanja, RezimRazgovora, SirovUnosPodesavanja } from "
 import { razumljivaPoruka, type Rezultat } from "@/lib/greske";
 import { orderInputIzForme } from "@/lib/porudzbina-forma";
 import { pbUserVerified } from "@/lib/pb/server";
-import { odgovoriKupcu, postaviRezim } from "@/lib/asistent/razgovori";
+import { napraviNacrtIzRazgovora, odgovoriKupcu, postaviRezim } from "@/lib/asistent/razgovori";
 import { prekiniVezu } from "@/lib/asistent/kanali/instagram";
 import { KorisnickaGreska } from "@/lib/greske";
 
@@ -106,6 +106,17 @@ export async function rezimRazgovoraPoIdAction(razgovorId: string, rezim: RezimR
     const novi = await postaviRezim(String(razgovorId), rezim);
     revalidatePath("/asistent");
     return novi;
+  });
+}
+
+// „Napravi nacrt“ sa ekrana razgovora, kad ga asistent nije poslao. Vraća id
+// nacrta (novog ili onog koji već čeka); potvrda ide posebno, na ekranu nacrta.
+export async function napraviNacrtIzRazgovoraAction(razgovorId: string): Promise<Rezultat<string>> {
+  return pokusaj("napraviNacrtIzRazgovora", async () => {
+    const nacrtId = await napraviNacrtIzRazgovora(String(razgovorId));
+    revalidatePath("/");
+    revalidatePath("/asistent");
+    return nacrtId;
   });
 }
 

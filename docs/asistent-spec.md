@@ -834,3 +834,35 @@ Igor je u pravom razgovoru u 11 h dobio „Lepo veče“, a odgovori su bili spo
   pozivom alata su bar dva poziva modela. Niži napor se uključuje bez nove verzije (`ASISTENT_EFFORT=low`), ali menja
   odgovore: pre toga pustiti `npm run asistent:eval` sa tom vrednošću i uporediti sa izveštajem.
 - Nije mereno: koliko je odgovor stvarno trajao pre izmene (Vercel log se na ovom planu čuva oko 30 min).
+
+## Dodatak: kartica telefona i nacrt iz razgovora (8. dec 2026)
+
+Igor je u probnom razgovoru dao proizvod, datum, lično preuzimanje, pa ime i telefon — sve kao običan tekst. Asistent
+nije napravio nacrt nego je predao razgovor, a na ekranu razgovora nije bilo načina da se porudžbina prihvati.
+
+**Uzrok (`kanali/instagram-pravila.ts`)**
+- Instagram od broja telefona u poruci sam pravi karticu kontakta i šalje je kao ZASEBAN webhook događaj: prilog vrste
+  `template`, bez teksta i bez adrese. Viđeno u logu (`prilozi: template`) i u Instagramu; Metina dokumentacija taj
+  dolazni oblik ne opisuje, pa je ovo zaključak iz loga, ne iz dokumentacije.
+- Parser je svaki prilog bez adrese vodio kao „sadržaj koji asistent ne može da otvori“. Kartica je zato upisana kao
+  nova poruka kupca sa tom oznakom, poruka sa imenom i telefonom je preskočena kao starija (debounce), a model je po
+  pravilu za neotvoriv sadržaj predao razgovor vlasnici umesto da pošalje nacrt.
+- Izmena: `template` bez adrese nije sadržaj kupca. Događaj koji nosi samo takvu karticu se preskače (i kad je echo, da
+  se ne protumači kao „vlasnica piše ručno“); kartica uz tekst ne dodaje oznaku. Nestajuća poruka i druge vrste bez
+  adrese se i dalje beleže kao neotvorive. Vrsta ostaje u logu kad poruka ima i tekst.
+
+**Nacrt iz razgovora (`nacrt-pravila.ts`, `razgovori.ts`, `RazgovorEkran`)**
+- Asistent šalje nacrt samo kad je sve prikupljeno i po pravilima. Kad preda razgovor ili stane na pola, prikupljeno
+  ostaje u `razgovori.prikupljeno`, ali vlasnica do sada nije imala šta da potvrdi.
+- Ekran razgovora sada prikazuje šta je prikupljeno i dugme „Napravi nacrt“ (kad nacrt ne čeka i nečeg ima: proizvod,
+  datum, ime ili telefon). `napraviNacrtIzRazgovora()` pravi nacrt „na čekanju“ i vodi na ekran nacrta; ako nacrt već
+  čeka, vraća njega.
+- Pravilo 1 ostaje: ovo NIJE potvrda. Porudžbina nastaje tek kad vlasnica potvrdi na ekranu nacrta, kroz istu formu i
+  `unosZaPotvrdu()` (bez imena, proizvoda ili datuma potvrda se odbija).
+- Nacrt sme da bude nepotpun (`nacrtIzRazgovora`, čisto pravilo): proizvod kog nema u katalogu ostaje pod nazivom iz
+  razgovora, bez cene; neispravan ili prošao datum se ne prenosi (nacrt sa prošlim datumom bi cron odmah označio kao
+  istekao). Na vrhu nacrta (`za_odluku`) piše da ga asistent nije poslao i šta treba proveriti.
+- Bez push obaveštenja (pravi ga sama vlasnica). U prepisku ide sistemska beleška. Čitanje razgovora ide sa tokenom
+  korisnice, upis sa `userId` iz `pbUserVerified()`, kao i ostale akcije sa tog ekrana.
+- Nije menjano: pravilo da neotvoriv sadržaj (nestajuća slika i sl.) ide vlasnici. Ako kupac posle svih podataka
+  pošalje takav sadržaj, asistent i dalje predaje razgovor, a nacrt se pravi dugmetom.
