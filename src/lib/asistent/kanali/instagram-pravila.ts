@@ -277,6 +277,24 @@ export function tokenIzOdgovora(odgovor: unknown): { token: string; dozvole: str
 
 export const DOZVOLA_PORUKE = "instagram_business_manage_messages";
 
+// Polja za `subscribed_apps`, redom kojim se probaju. Instagram odbija ceo
+// zahtev (kod 100) ako ijedno polje ne postoji za tu aplikaciju, a
+// `message_echoes` ne nudi svaka (potvrđeno na produkciji 8. dec 2026: panel
+// ga nema, zahtev pada). Zato drugi pokušaj ide samo sa `messages` — bez njega
+// nema nikakvog prijema. Echo tada stiže (ako stiže) pod `messages` sa is_echo.
+export const WEBHOOK_POLJA_REDOM: readonly string[] = ["messages,message_echoes", "messages"];
+export const KOD_NEISPRAVAN_PARAMETAR = 100;
+
+// Kratak opis greške za log. Dugi nizovi bez razmaka (sve što liči na token,
+// kod ili potpis) se izbacuju, pa poruka API-ja može u log bez straha.
+export function opisZaLog(delovi: unknown[], max = 200): string {
+  return delovi
+    .filter((d): d is string => typeof d === "string" && d.trim() !== "")
+    .map((d) => d.replace(/[A-Za-z0-9_\-|.%=]{24,}/g, "[…]").replace(/\s+/g, " ").trim())
+    .join(" — ")
+    .slice(0, max);
+}
+
 // Kada ističe dugotrajni token (odgovor nosi `expires_in` u sekundama; ~60 dana).
 export function istekTokena(expiresIn: unknown, sada: Date = new Date()): string {
   const s = typeof expiresIn === "number" && expiresIn > 0 ? expiresIn : 60 * 86_400;

@@ -3,6 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  opisZaLog,
+  WEBHOOK_POLJA_REDOM,
   OZNAKA_DRUGOG_PRILOGA,
   istekTokena,
   istiTekst,
@@ -337,3 +339,19 @@ test("istek tokena: iz expires_in, a bez njega 60 dana", () => {
   assert.equal(istekTokena(undefined, sada), "2027-02-06T00:00:00.000Z");
   assert.equal(istekTokena(-5, sada), "2027-02-06T00:00:00.000Z");
 });
+
+test("pretplata: prvo sa echo poljem, pa samo `messages` (bez kog nema prijema)", () => {
+  assert.equal(WEBHOOK_POLJA_REDOM.at(-1), "messages");
+  assert.ok(WEBHOOK_POLJA_REDOM.every((p) => p.split(",").includes("messages")));
+  assert.ok(WEBHOOK_POLJA_REDOM.length >= 2);
+});
+
+test("opisZaLog: spaja vrstu i poruku, izbacuje sve što liči na token", () => {
+  assert.equal(opisZaLog(["IGApiException", "Invalid parameter: subscribed_fields"]), "IGApiException — Invalid parameter: subscribed_fields");
+  const saTokenom = opisZaLog(["OAuthException", "Bad token IGAAb0cDeFgHiJkLmNoPqRsTuVwXyZ0123456789 given"]);
+  assert.ok(!saTokenom.includes("IGAAb0c"));
+  assert.match(saTokenom, /Bad token \[…\] given/);
+  assert.equal(opisZaLog([undefined, 5, "  "]), "");
+  assert.equal(opisZaLog(["a".repeat(10) + " " + "b ".repeat(300)], 50).length, 50);
+});
+
