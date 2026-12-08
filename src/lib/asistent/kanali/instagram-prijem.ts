@@ -110,6 +110,9 @@ async function primiPoruku(veza: IgVeza, razgovor: Razgovor, d: WebhookDogadjaj)
     },
   });
   if (ishod.status === "greska") console.error(`[asistent/instagram] obrada poruke nije uspela: ${ishod.greska}`);
+  // Kad asistent ne odgovori, u logu mora da piše zašto (isključen, radno vreme,
+  // režim, budžet…) — inače se „nema odgovora“ ne može razjasniti. Bez sadržaja poruke.
+  if (ishod.status === "preskoceno") console.info(`[asistent/instagram] bez odgovora: ${ishod.razlog}`);
   };
 }
 

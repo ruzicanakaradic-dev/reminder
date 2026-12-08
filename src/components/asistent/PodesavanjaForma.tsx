@@ -133,7 +133,15 @@ function Prekidac({ ukljuceno, onChange, oznaka }: { ukljuceno: boolean; onChang
   );
 }
 
-export function PodesavanjaForma({ pocetno, potroseno }: { pocetno: AsistentPodesavanja; potroseno: number }) {
+export function PodesavanjaForma({
+  pocetno,
+  potroseno,
+  igPovezan = false,
+}: {
+  pocetno: AsistentPodesavanja;
+  potroseno: number;
+  igPovezan?: boolean; // Instagram nalog je povezan i poruke stižu
+}) {
   const brojac = useRef(0); // za ključeve novih redova (koristi se samo u handlerima)
 
   const [f, setF] = useState<Forma>(() => uFormu(pocetno));
@@ -256,8 +264,16 @@ export function PodesavanjaForma({ pocetno, potroseno }: { pocetno: AsistentPode
           <Prekidac ukljuceno={f.ukljucen} onChange={(v) => izmeni({ ukljucen: v })} oznaka="Asistent uključen" />
         </div>
         <p className="text-sm text-muted -mt-2">
-          {f.ukljucen ? "Uključen." : "Isključen."} Instagram još nije povezan, pa asistent za sada ne piše kupcima.
-          Katalog i pravila možeš da pripremiš unapred.
+          {!igPovezan ? (
+            <>
+              {f.ukljucen ? "Uključen." : "Isključen."} Instagram još nije povezan, pa asistent za sada ne piše kupcima.
+              Katalog i pravila možeš da pripremiš unapred.
+            </>
+          ) : f.ukljucen ? (
+            <>Uključen. Asistent odgovara kupcima na Instagramu.</>
+          ) : (
+            <>Isključen. Poruke kupaca i dalje stižu u Razgovore, ali asistent na njih ne odgovara.</>
+          )}
         </p>
 
         <div className="space-y-2">

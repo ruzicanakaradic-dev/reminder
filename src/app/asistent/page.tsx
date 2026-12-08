@@ -97,7 +97,11 @@ export default async function AsistentPage({ searchParams }: { searchParams: Pro
               }}
             />
           )}
-          <PodesavanjaForma pocetno={podesavanja} potroseno={potrosenoOvogMeseca(podesavanja)} />
+          <PodesavanjaForma
+            pocetno={podesavanja}
+            potroseno={potrosenoOvogMeseca(podesavanja)}
+            igPovezan={Boolean(ig?.povezan && ig.webhook_aktivan && !ig.istekao)}
+          />
         </div>
       ) : tab === "razgovori" ? (
         razgovori.length === 0 ? (
