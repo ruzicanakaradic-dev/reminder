@@ -112,7 +112,8 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   - `db.ts` (pozadinski upiti preko `pbAdmin()` — SVAKI kroz `zaKorisnicu()`, tj. `user = {:uid}`),
   - `alati.ts` (4 alata za model: `proveri_datum`, `sacuvaj_podatke`, `posalji_na_potvrdu`,
     `predaj_vlasnici`), `prompt.ts` (3 bloka: pravila / biznis / danas; prva dva keširana),
-  - `mozak.ts` (`obradiRazgovor`: debounce, brava, petlja alata, rok 20 s, fallback, trošak),
+  - `mozak.ts` (`obradiRazgovor`: debounce 2,5 s, brava, petlja alata, rok 20 s, fallback, trošak; u log piše
+    `[asistent] trajanje: …` — gde odlazi vreme do odgovora),
   - `trosak.ts` (`CENOVNIK` sa datumom provere — ažurirati kad se cene promene),
   - `nacrt-pravila.ts` (ČISTA pravila ekrana nacrta: šta od forme ulazi u porudžbinu, šabloni poruka,
     razlozi odbijanja, predlog datuma), `nacrti.ts` (lista, potvrda, odbijanje, preuzimanje — sa tokenom
@@ -129,6 +130,7 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   prilog (video, glas, deljena objava, reel, priča) je objekat `{ vrsta, url, naslov? }`; `Poruka.prilozi` = slike,
   `Poruka.drugi_prilozi` = ostalo. Sadržaj se NE čuva kod nas (samo adresa, koja ističe). Model dobija najviše 4
   najnovije kupčeve slike kao `image` blokove; reel/video/glas dobija kao oznaku. Ekran: `PriloziPoruke`.
+- Doba dana za pozdrav računa server (`dobaDana`, `POZDRAVI` u `validacija.ts`) i upisuje ga u deo DANAS; model ga ne pogađa.
 - Server je autoritet: model ne računa cene i ne vidi bazu; slobodan tekst kupca ne ulazi u
   sistemski prompt. Statični prompt ne pominje ni biznis ni ime vlasnice (ime ide kroz `dodatna_pravila`).
 - Brojač troška (`potroseno_usd`, `potroseno_mesec`) piše samo server: PB pravila odbijaju

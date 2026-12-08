@@ -47,7 +47,7 @@ Instagram DM ──► POST /api/asistent/instagram/webhook
                           │
                           ▼
                  obradiRazgovor(userId, razgovorId)  ← isti kod koristi i web test chat
-                   • debounce ~4s (kupac često šalje 3 poruke zaredom)
+                   • debounce ~2,5s (kupac često šalje 3 poruke zaredom)
                    • brava po razgovoru (ne odgovaraj dvaput)
                    • proveri: asistent uključen? režim "bot"? radno vreme? budžet?
                    • Claude API + alati (petlja ≤ 5 koraka, ukupno ≤ 20s)
@@ -455,7 +455,7 @@ Razlike i praznine koje treba imati u vidu:
 
 **Debounce i brava**
 
-- Debounce 4 s (test chat 1,5 s): obrađuje se samo poslednja poruka kupca, pa tri poruke zaredom daju jedan odgovor.
+- Debounce 2,5 s (do 8. dec 2026 bio 4 s; test chat 1,5 s): obrađuje se samo poslednja poruka kupca, pa tri poruke zaredom daju jedan odgovor.
 - Brava je optimistička preko `razgovori.obrada_od` (upis svog vremena, kratko čekanje, ponovno čitanje); zastareva posle 60 s.
 
 **Budžet (§8)**
@@ -814,3 +814,23 @@ nečeg drugog umesto traženog proizvoda kupca odbija. Uzrok: katalog je unet iz
 **Šta nije urađeno:** asistent ne računa cenu dostave (aplikacija ume da izračuna kilometre i putarinu za porudžbinu,
 ali asistent to ne koristi; iznos potvrđuje Ružica). `nadjiProizvod` i dalje ne spaja „štrudla mak“ sa „Štrudla sa
 makom“ (traži „sa“); model po pravilu šalje naziv iz kataloga.
+
+## Dodatak: doba dana i brzina odgovora (8. dec 2026)
+
+Igor je u pravom razgovoru u 11 h dobio „Lepo veče“, a odgovori su bili spori.
+
+**Doba dana (`validacija.ts`, `prompt.ts`)**
+- Model je imao tačno vreme u delu DANAS („11:00 po Beogradu“), ali je pozdrav izveo iz roka „javićemo se do 20h“.
+- Server sada računa doba dana (`dobaDana`: jutro 05–10 h, dan 10–18 h, veče 18–05 h) i u deo DANAS upisuje gotove
+  reči za pozdrav i rastanak (`POZDRAVI`). Pravilo u promptu: pozdrav prema dobu dana se uzima ISKLJUČIVO odatle, ne iz
+  roka potvrde, vremena isporuke ni starijih poruka.
+
+**Brzina (`mozak.ts`)**
+- Čekanje pre obrade (debounce) je skraćeno sa 4 s na 2,5 s. Tri poruke u razmaku do 2,5 s i dalje dobijaju jedan
+  odgovor (scenario 12); poruka koja stigne kasnije dobija svoj.
+- Novi red u logu za svaki odgovor, bez sadržaja:
+  `[asistent] trajanje: čekanje … ms, priprema … ms, model … ms (N poziva, M alata), slanje … ms`.
+- Ostatak čekanja je model: Haiku 5.5 razmišlja pre odgovora (podrazumevani napor `medium`), a svaka poruka sa
+  pozivom alata su bar dva poziva modela. Niži napor se uključuje bez nove verzije (`ASISTENT_EFFORT=low`), ali menja
+  odgovore: pre toga pustiti `npm run asistent:eval` sa tom vrednošću i uporediti sa izveštajem.
+- Nije mereno: koliko je odgovor stvarno trajao pre izmene (Vercel log se na ovom planu čuva oko 30 min).

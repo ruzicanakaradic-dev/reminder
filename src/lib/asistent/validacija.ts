@@ -429,6 +429,23 @@ export function vremeBeograd(sada: Date = new Date()): string {
   return `${d.find((x) => x.type === "hour")?.value ?? "00"}:${d.find((x) => x.type === "minute")?.value ?? "00"}`;
 }
 
+// Doba dana po kome se pozdravlja. Model ga ne pogađa iz sata: dobija gotove reči.
+export type DobaDana = "jutro" | "dan" | "vece";
+export const POZDRAVI: Record<DobaDana, { naziv: string; pozdrav: string; rastanak: string }> = {
+  jutro: { naziv: "jutro", pozdrav: "Dobro jutro", rastanak: "Prijatan dan" },
+  dan: { naziv: "dan", pozdrav: "Dobar dan", rastanak: "Prijatan dan" },
+  vece: { naziv: "veče", pozdrav: "Dobro veče", rastanak: "Prijatno veče" },
+};
+
+// "HH:MM" → jutro (05–10 h), dan (10–18 h), veče (18–05 h).
+export function dobaDana(vreme: string): DobaDana {
+  if (!/^\d{2}:\d{2}$/.test(vreme)) return "dan"; // neispravan unos: neutralno
+  const sat = Number(vreme.slice(0, 2));
+  if (sat >= 5 && sat < 10) return "jutro";
+  if (sat >= 10 && sat < 18) return "dan";
+  return "vece";
+}
+
 export function dodajDane(datum: string, dana: number): string {
   const m = DATUM.exec(datum);
   if (!m) return datum;
