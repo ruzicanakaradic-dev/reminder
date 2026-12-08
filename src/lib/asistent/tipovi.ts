@@ -123,12 +123,18 @@ export type Razgovor = {
 
 export type SmerPoruke = "kupac" | "bot" | "ruzica" | "sistem";
 
+// Prilog koji nije obična slika: video, glasovna poruka, deljena objava, reel,
+// odgovor na priču… Čuva se samo adresa (Instagram je ne drži zauvek) i naslov.
+export type VrstaPriloga = "video" | "audio" | "objava" | "reel" | "prica" | "pominjanje" | "prilog";
+export type Prilog = { vrsta: VrstaPriloga; url: string; naslov?: string };
+
 export type Poruka = {
   id: string;
   razgovor_id: string;
   smer: SmerPoruke;
   tekst: string;
-  prilozi: string[];
+  prilozi: string[]; // URL-ovi slika
+  drugi_prilozi: Prilog[]; // video, glas, deljena objava, reel, priča…
   mid: string | null; // Instagram message id
   tokeni_ulaz: number;
   tokeni_izlaz: number;

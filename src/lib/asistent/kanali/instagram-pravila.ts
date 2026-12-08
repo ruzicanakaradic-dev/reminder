@@ -3,7 +3,8 @@
 // Bez baze i bez mreže, pa je sve ovde pokriveno unit testovima
 // (`instagram-pravila.test.ts`). Mrežni deo je u `instagram.ts`.
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { Razgovor, RezimRazgovora, SmerPoruke } from "@/lib/asistent/tipovi";
+import type { Prilog, Razgovor, RezimRazgovora, SmerPoruke } from "@/lib/asistent/tipovi";
+import { jeHttps, napraviPrilog, OZNAKA_NEOTVORIVOG, vrstaPriloga } from "@/lib/asistent/prilozi";
 
 // ── Potpis webhooka ────────────────────────────────────────────────
 // Meta potpisuje SIROVO telo zahteva: zaglavlje X-Hub-Signature-256 je
@@ -40,8 +41,11 @@ export function istiTekst(a: string | null | undefined, b: string | null | undef
 // Oblik (Instagram API with Instagram Login, object = "instagram"):
 //   { object, entry: [{ id: <IG nalog biznisa>, time, messaging: [{
 //       sender: {id}, recipient: {id}, timestamp,
-//       message: { mid, text?, attachments?: [{type, payload: {url}}],
+//       message: { mid, text?, attachments?: [{type, payload: {url, title?}}],
+//                  reply_to?: { mid } | { story: {url, id} },
 //                  is_echo?, is_deleted?, is_unsupported?, is_self?, referral? } }] }] }
+// Vrste priloga (type): image, video, audio, file, share, ig_post, reel, ig_reel,
+// story_mention…; nestajuća poruka stiže kao "ephemeral", bez adrese.
 // Za poruku kupca: sender = kupac (IGSID), recipient = nalog biznisa.
 // Za echo (poruka poslata SA naloga biznisa): sender = nalog biznisa, recipient = kupac.
 
@@ -52,13 +56,16 @@ export type WebhookDogadjaj = {
   mid: string;
   tekst: string;
   slike: string[]; // URL-ovi slika koje je kupac poslao
-  drugiPrilozi: boolean; // glas, video, deljena objava… (asistent ih ne otvara)
+  prilozi: Prilog[]; // video, glas, deljena objava, reel, priča… (sa adresom)
+  neotvorivo: boolean; // sadržaj bez adrese: nestajuća poruka, nepodržana vrsta
+  vrstePriloga: string[]; // samo nazivi vrsta iz webhooka, za log (bez sadržaja)
   oglas: boolean; // prva poruka posle klika na oglas (referral sa source = ADS)
   vreme: number; // ms
 };
 
 const MAX_TEKST = 4000;
 const MAX_SLIKA = 10;
+const MAX_PRILOGA = 10;
 const MAX_DOGADJAJA = 200;
 
 const obj = (v: unknown): Record<string, unknown> | null =>
@@ -73,7 +80,8 @@ const idPoruke = (v: unknown): string => {
   const t = typeof v === "string" ? v.trim() : "";
   return t.length <= MAX_MID ? t : "";
 };
-const jeHttps = (u: unknown): u is string => typeof u === "string" && /^https:\/\//i.test(u) && u.length <= 2000;
+// Naziv vrste priloga za log: samo mala slova i donja crta, da u log ne uđe ništa drugo.
+const vrstaZaLog = (v: unknown): string => (typeof v === "string" && /^[a-z_]{1,30}$/i.test(v) ? v.toLowerCase() : "nepoznato");
 
 // Vraća samo događaje koje asistent obrađuje: poruke kupca i echo poruke.
 // Sve ostalo (pročitano, reakcije, obrisane poruke, postback…) se preskače.
@@ -103,16 +111,33 @@ export function parsirajWebhook(telo: unknown): WebhookDogadjaj[] {
       if (!kupacId || kupacId === igNalog) continue;
 
       const slike: string[] = [];
-      let drugiPrilozi = poruka.is_unsupported === true;
+      const prilozi: Prilog[] = [];
+      const vrstePriloga: string[] = [];
+      let neotvorivo = poruka.is_unsupported === true;
+      if (neotvorivo) vrstePriloga.push("unsupported");
       for (const a of Array.isArray(poruka.attachments) ? poruka.attachments : []) {
         const prilog = obj(a);
-        const url = obj(prilog?.payload)?.url;
-        if (prilog?.type === "image" && jeHttps(url)) {
-          if (slike.length < MAX_SLIKA) slike.push(url);
-        } else drugiPrilozi = true;
+        const payload = obj(prilog?.payload);
+        const tip = vrstaZaLog(prilog?.type);
+        if (vrstePriloga.length < MAX_PRILOGA * 2) vrstePriloga.push(tip);
+        const url = payload?.url;
+        if (!jeHttps(url)) {
+          neotvorivo = true; // npr. nestajuća slika ("ephemeral") ili vrsta bez adrese
+        } else if (tip === "image") {
+          if (slike.length < MAX_SLIKA && !slike.includes(url)) slike.push(url);
+        } else {
+          const p = napraviPrilog(vrstaPriloga(tip), url, payload?.title);
+          if (p && prilozi.length < MAX_PRILOGA) prilozi.push(p);
+        }
+      }
+      // Odgovor na priču sa profila: priča stiže uz poruku, ne kao prilog.
+      const prica = napraviPrilog("prica", obj(obj(poruka.reply_to)?.story)?.url);
+      if (prica && prilozi.length < MAX_PRILOGA) {
+        prilozi.push(prica);
+        vrstePriloga.push("reply_to_story");
       }
       const tekst = typeof poruka.text === "string" ? poruka.text.trim().slice(0, MAX_TEKST) : "";
-      if (!tekst && slike.length === 0 && !drugiPrilozi) continue;
+      if (!tekst && slike.length === 0 && prilozi.length === 0 && !neotvorivo) continue;
       const referral = obj(poruka.referral);
       const vreme = typeof stavka.timestamp === "number" && stavka.timestamp > 0 ? stavka.timestamp : Date.now();
       dogadjaji.push({
@@ -122,7 +147,9 @@ export function parsirajWebhook(telo: unknown): WebhookDogadjaj[] {
         mid,
         tekst,
         slike,
-        drugiPrilozi,
+        prilozi,
+        neotvorivo,
+        vrstePriloga,
         oglas: !echo && String(referral?.source ?? "").toUpperCase() === "ADS",
         vreme,
       });
@@ -131,13 +158,27 @@ export function parsirajWebhook(telo: unknown): WebhookDogadjaj[] {
   return dogadjaji;
 }
 
-// Šta model vidi umesto priloga koji nije slika (slike imaju svoju oznaku u prompt.ts).
-export const OZNAKA_DRUGOG_PRILOGA = "[Kupac je poslao sadržaj koji asistent ne može da otvori]";
+// Oznaka za sadržaj koji nema adresu (nestajuća poruka, nepodržana vrsta): njega
+// ne mogu da otvore ni asistent ni vlasnica u aplikaciji, samo u Instagramu.
+export const OZNAKA_DRUGOG_PRILOGA = OZNAKA_NEOTVORIVOG;
 
-// Tekst kupčeve poruke kakav se upisuje u prepisku.
-export function tekstPorukeKupca(d: Pick<WebhookDogadjaj, "tekst" | "drugiPrilozi">): string {
-  if (!d.drugiPrilozi) return d.tekst;
+// Tekst kupčeve poruke kakav se upisuje u prepisku. Prilozi sa adresom se čuvaju
+// posebno (`poruke.prilozi`), pa u tekst ulazi samo oznaka za ono što adrese nema.
+export function tekstPorukeKupca(d: Pick<WebhookDogadjaj, "tekst" | "neotvorivo">): string {
+  if (!d.neotvorivo) return d.tekst;
   return d.tekst ? `${d.tekst}\n${OZNAKA_DRUGOG_PRILOGA}` : OZNAKA_DRUGOG_PRILOGA;
+}
+
+// Tekst poruke koju je vlasnica poslala ručno iz Instagrama (echo). Njeni
+// prilozi sa adresom se čuvaju kao i kupčevi; oznaka ide samo kad nema ničeg drugog.
+export function tekstRucnePoruke(d: Pick<WebhookDogadjaj, "tekst" | "slike" | "prilozi">): string {
+  if (d.tekst) return d.tekst;
+  return d.slike.length > 0 || d.prilozi.length > 0 ? "" : "[prilog koji se ovde ne može prikazati]";
+}
+
+// Red za log kad poruka nosi priloge: samo vrste, nikad sadržaj ni adrese.
+export function logPriloga(d: Pick<WebhookDogadjaj, "vrstePriloga">): string | null {
+  return d.vrstePriloga.length ? `prilozi: ${d.vrstePriloga.join(", ")}` : null;
 }
 
 // ── Echo: naša poruka ili je vlasnica pisala ručno? ─────────────────

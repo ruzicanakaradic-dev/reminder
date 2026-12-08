@@ -19,7 +19,7 @@ export function opisRezima(r: Pick<Razgovor, "rezim" | "rezim_do">): string {
 export function RazgovorKartica({ stavka }: { stavka: RazgovorUListi }) {
   const { razgovor: r, poslednja, prozorOtvoren, nacrtId } = stavka;
   const ko = poslednja?.smer === "kupac" ? "" : poslednja?.smer === "bot" ? "Asistent: " : "Ti: ";
-  const tekst = poslednja ? poslednja.tekst || (poslednja.slika ? "📷 slika" : "") : "";
+  const tekst = poslednja ? [poslednja.prilozi, poslednja.tekst].filter(Boolean).join(" · ") : "";
   return (
     <Link href={`/asistent/razgovor/${r.id}`} className="card animate-in flex flex-col gap-1.5 p-3.5">
       <div className="flex items-start justify-between gap-2">

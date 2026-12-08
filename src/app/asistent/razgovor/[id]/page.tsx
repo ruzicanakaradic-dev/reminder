@@ -32,6 +32,7 @@ export default async function RazgovorPage({ params }: { params: Promise<{ id: s
         smer: m.smer,
         tekst: m.tekst,
         slike: m.prilozi,
+        prilozi: m.drugi_prilozi,
         greska: m.greska != null,
         vreme: preKoliko(m.created_at),
       }))}

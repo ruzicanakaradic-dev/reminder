@@ -18,6 +18,8 @@ import {
   zauzetostPoDanima,
 } from "@/lib/asistent/db";
 import { porukeZaModel, sistemskiPrompt } from "@/lib/asistent/prompt";
+import { adreseSlikaZaModel } from "@/lib/asistent/prilozi";
+import { preuzmiSlikeZaModel } from "@/lib/asistent/slike";
 import {
   BEZ_POTROSNJE,
   PODRAZUMEVANI_MODEL,
@@ -193,6 +195,19 @@ async function petlja(
   throw new Error("model nije završio odgovor");
 }
 
+// Ako model odbije zahtev sa slikama (400 = neispravan sadržaj, 413 = prevelik),
+// pokušava se još jednom bez slika — ali samo dok nijedan alat nije izvršen,
+// da se ništa ne uradi dvaput.
+async function saSlikamaPaBez<T>(saSlikama: () => Promise<T>, bezSlika: (() => Promise<T>) | null, bezbedno: () => boolean): Promise<T> {
+  try {
+    return await saSlikama();
+  } catch (e) {
+    if (!bezSlika || !(e instanceof Anthropic.APIError) || (e.status !== 400 && e.status !== 413) || !bezbedno()) throw e;
+    console.warn(`[asistent] model je odbio zahtev sa slikama (${e.status}); ponavljam bez slika`);
+    return bezSlika();
+  }
+}
+
 const PORUKE_CUTANJA: Partial<Record<RazlogCutanja, string>> = {
   rezim: "Razgovor je predat vlasnici, pa asistent više ne odgovara. Za novu probu resetuj razgovor.",
   budzet: "Mesečni budžet asistenta je potrošen, pa asistent ne odgovara do početka sledećeg meseca (ili dok se budžet ne poveća u podešavanjima).",
@@ -259,7 +274,11 @@ async function obradiZakljucan(userId: string, razgovorId: string, opcije: Opcij
 
   // 4) Prepiska.
   const istorija = await poslednjePoruke(userId, razgovorId, PORUKA_U_ISTORIJI);
-  const zaModel = porukeZaModel(istorija);
+  if (!porukeZaModel(istorija)) return { status: "preskoceno", razlog: "nema_poruke" };
+  // Slike iz kupčevih poruka (i deljene objave koje su slika) model dobija da ih
+  // vidi. Preuzimaju se samo za ovaj odgovor; ono što ne stigne ostaje oznaka.
+  const slikeZaModel = await preuzmiSlikeZaModel(adreseSlikaZaModel(istorija));
+  const zaModel = porukeZaModel(istorija, slikeZaModel);
   if (!zaModel) return { status: "preskoceno", razlog: "nema_poruke" };
 
   // Slike koje je kupac poslao idu u podatke porudžbine (pa u nacrt) bez modela.
@@ -301,7 +320,7 @@ async function obradiZakljucan(userId: string, razgovorId: string, opcije: Opcij
     nazivBiznisa: biznis.naziv_biznisa,
     podesavanja,
     sada,
-    stanje: { provera, nacrtPoslat: k.nacrtPoslat, rokPotvrde: rokPotvrde(podesavanja, sada), imaSliku: slike.length > 0 },
+    stanje: { provera, nacrtPoslat: k.nacrtPoslat, rokPotvrde: rokPotvrde(podesavanja, sada), imaSliku: slike.length > 0, vidiSliku: slikeZaModel.size > 0 },
   });
 
   // 5) Model + alati, sa ukupnim rokom.
@@ -311,7 +330,12 @@ async function obradiZakljucan(userId: string, razgovorId: string, opcije: Opcij
   const sat = setTimeout(() => prekid.abort(), ROK_MS);
   let ishod: IshodObrade;
   try {
-    const { tekst } = await petlja(sistem, zaModel, k, racun, koraci, prekid.signal);
+    const { tekst } = await saSlikamaPaBez(
+      () => petlja(sistem, zaModel, k, racun, koraci, prekid.signal),
+      // Slika koju model odbije (oštećena, prevelika) ne sme da ućutka asistenta: isti razgovor još jednom, samo sa oznakama.
+      slikeZaModel.size > 0 ? () => petlja(sistem, porukeZaModel(istorija) ?? [], k, racun, koraci, prekid.signal) : null,
+      () => koraci.length === 0
+    );
     const poslato = await opcije.posalji?.(razgovor, tekst);
     const poruka = await upisiPoruku(userId, razgovorId, {
       smer: "bot",
