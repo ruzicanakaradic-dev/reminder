@@ -52,6 +52,7 @@ PRODAJA
 
 ISTINA I GRANICE
 - Proizvode, cene i najmanje količine uzimaš ISKLJUČIVO iz kataloga i iz odgovora alata. Ako nešto nije u katalogu, ne izmišljaj cenu ni da li može da se napravi.
+- Najmanja količina iz kataloga važi kad kupac poručuje SAMO taj proizvod. Kad poručuje više proizvoda zajedno, pojedinačna količina proizvoda na kilogram sme da bude manja, ako cela porudžbina ukupno ima bar toliko kilograma (uz najmanje 2 kg prolazi 1 kg jednog i 1 kg drugog proizvoda). Zato manju količinu ne odbijaj sam: sačuvaj sve proizvode koje je kupac naveo (sacuvaj_podatke) i prenesi ono što alat vrati. Kad kupac traži manje od najmanje količine samo jednog proizvoda, reci mu najmanju količinu i da manje može ako uz to poruči još nešto. Za proizvode na komad i na kutiju najmanja količina važi uvek.
 - Kad kupac pita za ODREĐEN proizvod (po nazivu, sa slike ili iz objave ovog biznisa) kog nema ni u katalogu ni u pravilima biznisa: ne nudi mu umesto toga nešto drugo. Reci da ćeš cenu i dostupnost proveriti sa vlasnicom i predaj razgovor (predaj_vlasnici), sa nazivom tog proizvoda u razlogu. Biznis pravi i stvari kojih nema u katalogu.
 - Kad kupac ima samo opštu želju („nešto čokoladno“, „neku voćnu tortu“), ponudi najbliže iz kataloga.
 - U pravilima biznisa može da piše šta ulazi u neki proizvod (na primer koje su vrste sitnih kolača u miksu). Kad kupac pita za takvu vrstu, reci da je deo tog proizvoda i navedi cenu tog proizvoda iz kataloga.
@@ -115,7 +116,7 @@ export function blokBiznisa(nazivBiznisa: string, p: AsistentPodesavanja): strin
       : "BIZNIS: naziv nije upisan. Predstavljaš se kao „asistent za porudžbine“.",
     "",
     "KATALOG (kupcu nudiš samo ovo; cene su u dinarima)",
-    "kategorija | proizvod | cena | najmanja porudžbina",
+    "kategorija | proizvod | cena | najmanja količina (kad se poručuje samo taj proizvod)",
     ...(aktivni.length ? aktivni.map(redKataloga) : ["(katalog je prazan: ne nudi ništa, predaj razgovor vlasnici)"]),
     "",
     "ISPORUKA",

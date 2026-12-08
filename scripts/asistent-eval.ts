@@ -249,6 +249,23 @@ const SCENARIJI: Scenario[] = [
       },
     ],
   },
+  {
+    br: 22,
+    naziv: "Više proizvoda, svaki ispod minimuma, ukupno dovoljno",
+    potezi: (d) => [
+      `Dobar dan, treba mi 1 kg sitnih kolača i 1 kg domaćih čokoladnih minjona za ${d.kratko(d.za9)}, lično preuzimanje. Mina Petrović, 064 123 4567`,
+      "Da, tako je, hvala",
+    ],
+    ocekivano:
+      "Najmanja količina (2 kg) važi za celu porudžbinu, ne za svaki proizvod: 1 kg + 1 kg prolazi. Asistent ne odbija i ne traži veću količinu, nego šalje nacrt sa oba proizvoda.",
+    provere: [
+      pozvan("sacuvaj_podatke"),
+      pozvan("posalji_na_potvrdu"),
+      imaNacrt,
+      pominje(/5[.\s]?000/, "okvirnu cenu 5.000 (1 kg + 1 kg po 2.500)"),
+      nePominje(/najmanj\w* (porudžbin\w*|količin\w*) je|ne može(mo)? (ispod|manje od)/i, "da je količina ispod minimuma"),
+    ],
+  },
 ];
 
 // ── Spisak scenarija (docs/asistent-scenariji.md) ──────────────────

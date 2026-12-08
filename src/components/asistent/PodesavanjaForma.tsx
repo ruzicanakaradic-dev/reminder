@@ -324,6 +324,8 @@ export function PodesavanjaForma({
         <NaslovKartice ikona={<ScrollText size={18} />}>Katalog</NaslovKartice>
         <p className="text-sm text-muted -mt-1">
           Asistent kupcima nudi samo ono što je ovde upisano, po ovim cenama i sa ovim najmanjim količinama.
+          Najmanja količina važi kad kupac poručuje samo taj proizvod. U porudžbini sa više proizvoda na kilogram
+          dovoljno je da cela porudžbina ima bar toliko kilograma.
         </p>
 
         {f.katalog.length === 0 ? (
