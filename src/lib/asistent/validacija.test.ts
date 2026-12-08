@@ -293,6 +293,42 @@ test("proveriPrikupljeno: upozorenja za veliku porudžbinu i alergije (ne blokir
   assert.equal(r.upozorenja.length, 2);
 });
 
+test("proveriPrikupljeno: velika porudžbina je zahtev za vlasnicu, ne predaja", () => {
+  const r = proveriPrikupljeno({ ...puna, stavke: [{ naziv: "Reforma", kolicina: 6.5, jedinica: "kg" }] }, PRAVILA);
+  assert.deepEqual(r.fali, []); // nacrt može na potvrdu
+  assert.equal(r.velika_porudzbina, true);
+  assert.equal(r.za_odluku.length, 1);
+  assert.match(r.za_odluku[0], /Velika porudžbina: ukupno 6,5 kg/);
+  // model dobija uputstvo da NE predaje razgovor i da ništa ne obećava
+  assert.match(r.upozorenja.join(" "), /ZAHTEV/);
+  assert.match(r.upozorenja.join(" "), /NE predaješ/);
+  assert.doesNotMatch(r.upozorenja.join(" "), /predaj razgovor/);
+  // zahtev ulazi u nacrt, da ga vlasnica vidi pre potvrde
+  assert.deepEqual(nacrtIzPrikupljenog(r.prikupljeno, PRAVILA.katalog, PRAVILA.danas, r.za_odluku).za_odluku, r.za_odluku);
+  // tačno na pragu i ispod njega nije velika
+  const naPragu = proveriPrikupljeno({ ...puna, stavke: [{ naziv: "Reforma", kolicina: 5, jedinica: "kg" }] }, PRAVILA);
+  assert.equal(naPragu.velika_porudzbina, false);
+  assert.deepEqual(naPragu.za_odluku, []);
+});
+
+test("proveriPrikupljeno: neprepoznat proizvod se pamti odvojeno, za vlasnicu", () => {
+  const r = proveriPrikupljeno(
+    { ...puna, stavke: [{ naziv: "Reforma", kolicina: 2, jedinica: "kg" }, { naziv: "Torta od maka", kolicina: 3, jedinica: "kg" }] },
+    PRAVILA
+  );
+  // u `stavke` ostaje samo ono iz kataloga (cena i nacrt asistenta se ne menjaju)
+  assert.deepEqual(r.prikupljeno.stavke.map((s) => s.naziv), ["Reforma"]);
+  assert.deepEqual(r.prikupljeno.nepoznate_stavke, [{ naziv: "Torta od maka", kolicina: 3, jedinica: "kg" }]);
+  assert.equal(r.fali.some((f) => f.polje === "stavke"), true);
+  // ponovna provera sačuvanog stanja ne gubi zapamćeno
+  assert.deepEqual(proveriPrikupljeno(r.prikupljeno, PRAVILA).prikupljeno.nepoznate_stavke, r.prikupljeno.nepoznate_stavke);
+  // nov spisak proizvoda briše staro neprepoznato; druga polja ga ne diraju
+  assert.deepEqual(spojiPrikupljeno(r.prikupljeno, { ime: "Ana" }).nepoznate_stavke, r.prikupljeno.nepoznate_stavke);
+  const novo = spojiPrikupljeno(r.prikupljeno, { stavke: [{ naziv: "Reforma", kolicina: 2, jedinica: "kg" }] });
+  assert.equal(novo.nepoznate_stavke, undefined);
+  assert.equal(proveriPrikupljeno(novo, PRAVILA).prikupljeno.nepoznate_stavke, undefined);
+});
+
 test("nacrtIzPrikupljenog: oblik OrderInput, cene iz kataloga", () => {
   const r = proveriPrikupljeno({
     ...puna, natpis: "Srećan rođendan", napomena: "bez sveća",

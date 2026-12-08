@@ -136,6 +136,8 @@ export function zaModel(p: ProveraPrikupljenog, k: Pick<KontekstAlata, "podesava
   // Slike idu u nacrt, modelu ne trebaju.
   const prikupljeno: Record<string, unknown> = { ...p.prikupljeno };
   delete prikupljeno.prilozi;
+  // Neprepoznate proizvode model već vidi u „fali“; ovo je zapis za vlasnicu.
+  delete prikupljeno.nepoznate_stavke;
   const rez: Record<string, unknown> = {
     prikupljeno,
     fali: p.fali.map((f) => `${f.polje}: ${f.razlog}`),
@@ -248,7 +250,7 @@ async function posaljiNaPotvrduAlat(k: KontekstAlata): Promise<RezultatAlata> {
       poruka:
         "Nacrt je poslat vlasnici. Porudžbina JOŠ NIJE potvrđena: kupcu reci da je poslata na potvrdu i kada može da očekuje odgovor." +
         (provera.za_odluku.length
-          ? " U nacrtu su i zahtevi o kojima odlučuje vlasnica (kraći rok ili mesto dostave): kupcu reci da odgovor na to nije unapred siguran."
+          ? " U nacrtu su i zahtevi o kojima odlučuje vlasnica (kraći rok, mesto dostave ili velika količina): kupcu reci da odgovor na to nije unapred siguran."
           : ""),
     },
   };

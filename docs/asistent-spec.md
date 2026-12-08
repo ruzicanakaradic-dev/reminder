@@ -284,7 +284,7 @@ Ružici sa greškom.
 
 ## 7. Kvalitet: scenariji i eval (obavezno pre Instagrama)
 
-`docs/asistent-scenariji.md` sadrži 18 scenarija sa očekivanim ponašanjem. `scripts/asistent-eval.ts` vrti scenarije kroz
+`docs/asistent-scenariji.md` sadrži 20 scenarija (prvobitno 18) sa očekivanim ponašanjem. `scripts/asistent-eval.ts` vrti scenarije kroz
 `obradiRazgovor` (`web_test`, test korisnica) i štampa prepisku + pozvane alate u `eval-izvestaj.md`. Igor čita izveštaj.
 Prompt se dorađuje dok svi ne prođu.
 
@@ -866,3 +866,33 @@ nije napravio nacrt nego je predao razgovor, a na ekranu razgovora nije bilo na�
   korisnice, upis sa `userId` iz `pbUserVerified()`, kao i ostale akcije sa tog ekrana.
 - Nije menjano: pravilo da neotvoriv sadržaj (nestajuća slika i sl.) ide vlasnici. Ako kupac posle svih podataka
   pošalje takav sadržaj, asistent i dalje predaje razgovor, a nacrt se pravi dugmetom.
+
+## Dodatak: velika porudžbina kao zahtev i podaci pre predaje (8. dec 2026)
+
+Proba posle prethodnog dodatka: kupac traži 10 kg sitnih kolača sa dostavom. Asistent je na prvoj poruci predao razgovor
+(pravilo iz §4: „ukupno više od 5 kg“), na pitanje o ceni nije odgovorio, a posle „Vrati asistentu“ ga je predao ponovo.
+Dugme „Napravi nacrt“ je nudilo samo mesto dostave, jer proizvod i količina nisu bili sačuvani.
+
+**Velika porudžbina više nije razlog za predaju (menja §4)**
+- Ukupno preko 5 kg (`PRAG_VELIKE_PORUDZBINE_KG`) je sada ZAHTEV za vlasnicu, isto kao kraći rok i mesto van spiska:
+  asistent odgovara na pitanja o ceni iz kataloga, prikuplja podatke i šalje nacrt. U `za_odluku` ulazi
+  „Velika porudžbina: ukupno N kg…“, a kupcu se kaže da količinu, konačnu cenu i rok potvrđuje vlasnica.
+- `proveriPrikupljeno` vraća `velika_porudzbina`; upozorenje modelu više ne kaže „predaj razgovor“, a deo DANAS uz
+  proizvode nosi oznaku velike količine. Iz spiska „PREDAJ VLASNICI“ je izbačeno „ukupno više od 5 kg“; venčanje,
+  krštenje i porudžbina za firmu ostaju.
+- Okvirna cena se i dalje računa iz kataloga i zove okvirnom. Prag nije podešavanje po korisnici (ostaje konstanta).
+
+**Podaci pre predaje**
+- Pravilo u promptu: pre `predaj_vlasnici`, u istom koraku, model poziva `sacuvaj_podatke` sa onim što je kupac rekao
+  (redosled je bitan, jer posle predaje ostali alati u toj obradi ne rade). Tako ručni nacrt ima od čega da nastane.
+- Proizvod koji server ne nađe jednoznačno u katalogu (nema ga, ili odgovara više proizvoda) se do sada gubio pri
+  čuvanju. Sada se pamti u `PrikupljenaPolja.nepoznate_stavke`: ne ulazi u `stavke`, u cenu ni u nacrt koji šalje
+  asistent, i model ga ne dobija nazad (vidi ga samo kroz „fali“, kao i pre). Nov spisak proizvoda ga briše.
+- `nacrtIzRazgovora` i kartica na ekranu razgovora čitaju i `nepoznate_stavke`: takav proizvod ulazi u ručni nacrt pod
+  nazivom iz razgovora, bez cene, uz „Proveri pre potvrde: proizvod i količina“.
+
+**Eval**
+- Dva nova scenarija (ukupno 20): 19 „Velika porudžbina (preko 5 kg)“ — bez predaje, nacrt nastaje; 20 „Predaja vlasnici
+  posle podataka (porudžbina za firmu)“ — `sacuvaj_podatke` pre `predaj_vlasnici`.
+- Izmena menja ponašanje modela. Unit testovi pokrivaju pravila; eval kroz pravi model za ovu izmenu NIJE pušten pri
+  pisanju (nema lokalnog `.env.local`) — pustiti `npm run asistent:eval` pre ili odmah posle puštanja.

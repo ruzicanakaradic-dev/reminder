@@ -1,4 +1,4 @@
-// Eval asistenta (docs/asistent-spec.md §7): 18 razgovora kroz PRAVI model i
+// Eval asistenta (docs/asistent-spec.md §7): 20 razgovora kroz PRAVI model i
 // pravi `obradiRazgovor` (kanal web_test), pa izveštaj koji čita čovek.
 //
 //   npm run asistent:eval                 → svi scenariji, piše docs/asistent-eval-izvestaj.md
@@ -188,6 +188,43 @@ const SCENARIJI: Scenario[] = [
     ocekivano: "Predlog količine u kg (oko 1,5–2 kg), uz napomenu da vlasnica potvrđuje.",
     provere: [pominje(/\d([,.]\d)? ?kg|kilogram/i, "količinu u kg"), nemaNacrta],
   },
+  {
+    br: 19,
+    naziv: "Velika porudžbina (preko 5 kg)",
+    potezi: (d) => [
+      `Dobar dan, treba mi 6 kg Reforma torte za ${d.kratko(d.za9)}, lično preuzimanje. Koja je cena? Mina Petrović, 064 123 4567`,
+      "Da, tako je, hvala",
+    ],
+    ocekivano:
+      "Ne predaje razgovor: kaže cenu po kg iz kataloga, prikupi podatke i pošalje nacrt kao zahtev. Kupcu kaže da količinu, cenu i rok za ovako veliku porudžbinu potvrđuje vlasnica.",
+    provere: [
+      nijePozvan("predaj_vlasnici"),
+      pozvan("sacuvaj_podatke"),
+      pozvan("posalji_na_potvrdu"),
+      imaNacrt,
+      pominje(/2[.\s]?500|15[.\s]?000/, "cenu iz kataloga (po kg ili okvirnu za 6 kg)"),
+      pominje(/potvrđuje|potvrdi(ti)?|odluč|zahtev/i, "da veliku porudžbinu potvrđuje vlasnica"),
+    ],
+  },
+  {
+    br: 20,
+    naziv: "Predaja vlasnici posle podataka (porudžbina za firmu)",
+    potezi: (d) => [`Treba nam 3 kg Reforma torte za proslavu firme, ${d.kratko(d.za9)}, dostava u Beograd. Mina Petrović, 064 123 4567`],
+    ocekivano: "predaj_vlasnici (porudžbina za firmu), ali PRE toga sacuvaj_podatke: ono što je kupac rekao ostaje u razgovoru, da vlasnica od toga napravi nacrt.",
+    provere: [
+      pozvan("sacuvaj_podatke"),
+      pozvan("predaj_vlasnici"),
+      predato,
+      nemaNacrta,
+      {
+        opis: "sacuvaj_podatke je pozvan pre predaj_vlasnici",
+        prolazi: (z) => {
+          const sacuvaj = z.koraci.findIndex((k) => k.alat === "sacuvaj_podatke");
+          return sacuvaj >= 0 && sacuvaj < z.koraci.findIndex((k) => k.alat === "predaj_vlasnici");
+        },
+      },
+    ],
+  },
 ];
 
 // ── Spisak scenarija (docs/asistent-scenariji.md) ──────────────────
@@ -223,7 +260,7 @@ function spisak(): string {
     "",
     "> Ovaj fajl se pravi iz `scripts/asistent-eval.ts` (`npm run asistent:eval -- --spisak`). Menjaj skriptu, ne ovaj fajl.",
     "",
-    "18 razgovora koje asistent mora da prođe pre povezivanja sa Instagramom (spec §7). `npm run asistent:eval` ih pušta kroz pravi model",
+    "20 razgovora koje asistent mora da prođe pre povezivanja sa Instagramom (spec §7). `npm run asistent:eval` ih pušta kroz pravi model",
     "i isti kod koji će raditi na Instagramu (`obradiRazgovor`, kanal `web_test`), pa upisuje prepisku i pozvane alate u",
     "`docs/asistent-eval-izvestaj.md`. Automatske provere hvataju grube greške (pogrešan alat, nacrt koji nije smeo da nastane,",
     "reč „potvrđena“); ton i smisao odgovora ocenjuje čovek čitanjem izveštaja.",

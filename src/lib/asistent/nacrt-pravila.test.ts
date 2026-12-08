@@ -316,3 +316,32 @@ test("sažetak prikupljenog: proizvodi, datum, način i ime", () => {
   assert.equal(sazetakPrikupljenog({ stavke: [{ naziv: "Reforma", kolicina: 0, jedinica: "kg" }], nacin: "preuzimanje" }), "Reforma · lično preuzimanje");
   assert.equal(sazetakPrikupljenog(null), "");
 });
+
+test("nacrt iz razgovora: proizvod koji asistent nije prepoznao ulazi bez cene", () => {
+  // tako izgleda sačuvano stanje: prepoznato u `stavke`, neprepoznato u `nepoznate_stavke`
+  const prikupljeno: PrikupljenaPolja = {
+    stavke: [{ naziv: "Reforma", kolicina: 2, jedinica: "kg", kategorija: "Klasične torte" }],
+    nepoznate_stavke: [{ naziv: "sitni kolači", kolicina: 10, jedinica: "kg" }],
+    datum_isporuke: "2026-12-20",
+    nacin: "preuzimanje",
+    ime: "Ana Anić",
+    telefon: "064 123 45 67",
+  };
+  assert.equal(sazetakPrikupljenog(prikupljeno), "Reforma 2 kg, sitni kolači 10 kg · 20.12.2026. · lično preuzimanje · Ana Anić");
+  const n = nacrtIzRazgovora(prikupljeno, PRAVILA_RAZGOVORA);
+  assert.ok(n);
+  assert.deepEqual(n.podaci.items, [
+    { naziv: "Reforma", tezina_kg: 2, cena_po_kg: 2500, total: 5000 },
+    { naziv: "sitni kolači", tezina_kg: 10, cena_po_kg: null, total: null },
+  ]);
+  assert.equal(n.podaci.proizvod, "Reforma, sitni kolači");
+  // ništa drugo ne fali, ali proizvod bez cene je za proveru
+  assert.match((n.podaci.za_odluku ?? []).at(-1) ?? "", /Proveri pre potvrde: proizvod i količina\./);
+  // samo neprepoznat proizvod je dovoljan da se nacrt napravi
+  assert.equal(imaPrikupljenog({ stavke: [], nepoznate_stavke: [{ naziv: "sitni kolači", kolicina: 10, jedinica: "kg" }] }), true);
+});
+
+test("nacrt iz razgovora: velika porudžbina nosi zahtev za vlasnicu", () => {
+  const n = nacrtIzRazgovora({ stavke: [{ naziv: "Reforma", kolicina: 10, jedinica: "kg" }], nacin: "preuzimanje" }, PRAVILA_RAZGOVORA);
+  assert.match((n?.podaci.za_odluku ?? []).join(" "), /Velika porudžbina: ukupno 10 kg/);
+});
