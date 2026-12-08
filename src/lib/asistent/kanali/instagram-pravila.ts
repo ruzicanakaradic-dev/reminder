@@ -64,6 +64,15 @@ const MAX_DOGADJAJA = 200;
 const obj = (v: unknown): Record<string, unknown> | null =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 const id = (v: unknown): string => (typeof v === "string" || typeof v === "number" ? String(v).trim().slice(0, 100) : "");
+// `mid` se NE SME skraćivati: Instagram mid ima ~170 znakova, a poruke istog
+// razgovora dele prvih ~100 (razlikuju se tek na kraju). Skraćen mid je isti za
+// ceo razgovor, pa `porukaPostoji` svaku sledeću poruku odbaci kao ponovljenu
+// (greška sa produkcije, 8. dec 2026). Predugačak mid se odbacuje, ne seče.
+const MAX_MID = 2000;
+const idPoruke = (v: unknown): string => {
+  const t = typeof v === "string" ? v.trim() : "";
+  return t.length <= MAX_MID ? t : "";
+};
 const jeHttps = (u: unknown): u is string => typeof u === "string" && /^https:\/\//i.test(u) && u.length <= 2000;
 
 // Vraća samo događaje koje asistent obrađuje: poruke kupca i echo poruke.
@@ -82,7 +91,7 @@ export function parsirajWebhook(telo: unknown): WebhookDogadjaj[] {
       const stavka = obj(m);
       const poruka = obj(stavka?.message);
       if (!stavka || !poruka) continue;
-      const mid = id(poruka.mid);
+      const mid = idPoruke(poruka.mid);
       const posiljalac = id(obj(stavka.sender)?.id);
       const primalac = id(obj(stavka.recipient)?.id);
       if (!mid || !posiljalac || !primalac) continue;

@@ -105,6 +105,23 @@ test("webhook: tekstualna poruka kupca", () => {
   });
 });
 
+// Pravi Instagram mid: ~170 znakova, a poruke istog razgovora dele prvih ~100.
+const midUzivo = (kraj: string) =>
+  "aWdfZAG1faXRlbToxOklHTWVzc2FnZAUlEOjE3ODQxNDAwMDAwMDAwMDAxOjM0MDI4MjM2Njg0MTcxMDMwMTI0NDI1OTk1NjI0OTY2OTEwMDI3MTozMjI4NzI0MzA0NjQ5NDExMDA" + kraj;
+
+test("webhook: mid se ne skraćuje — dve poruke istog razgovora imaju različit mid", () => {
+  const a = midUzivo("4NjY1NTYzODQ0MDY1NDg0OAZDZD");
+  const b = midUzivo("5OTk4ODEyMzQ1Njc4OTAxMgZDZD");
+  assert.ok(a.length > 150 && a.slice(0, 100) === b.slice(0, 100));
+  const [prva] = parsirajWebhook(webhook({ mid: a, text: "prva" }));
+  const [druga] = parsirajWebhook(webhook({ mid: b, text: "druga" }));
+  assert.equal(prva.mid, a);
+  assert.equal(druga.mid, b);
+  assert.notEqual(prva.mid, druga.mid);
+  // predugačak mid se odbacuje (ne seče se, jer bi sečenje opet dalo isti mid)
+  assert.deepEqual(parsirajWebhook(webhook({ mid: "x".repeat(2001), text: "predugo" })), []);
+});
+
 test("webhook: echo — kupac je primalac", () => {
   const [d] = parsirajWebhook(webhook({ text: "Stižemo sutra" }, { echo: true }));
   assert.equal(d.vrsta, "echo");
