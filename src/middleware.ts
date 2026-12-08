@@ -53,9 +53,10 @@ export async function middleware(req: NextRequest) {
 
 export const config = {
   // izuzmi: login, api (cron/push imaju svoju zaštitu), _next, statiku, sw, manifest, ikonice
+  // izuzmi i /privatnost — javna strana (politika privatnosti; njenu adresu čita Meta).
   // izuzmi i /admin — admin ima svoj superuser gate (pbAdminSession),
   // ne koristi korisnički rdk_session kolačić.
   matcher: [
-    "/((?!prijava|registracija|admin|api|_next/static|_next/image|favicon.ico|icon.png|logo.png|sw.js|manifest.webmanifest|icons|apple-touch-icon.png|offline).*)",
+    "/((?!prijava|registracija|privatnost|admin|api|_next/static|_next/image|favicon.ico|icon.png|logo.png|sw.js|manifest.webmanifest|icons|apple-touch-icon.png|offline).*)",
   ],
 };
