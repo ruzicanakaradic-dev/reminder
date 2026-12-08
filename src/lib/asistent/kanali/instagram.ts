@@ -13,10 +13,12 @@ import {
   DOZVOLA_PORUKE,
   istekTokena,
   KOD_NEISPRAVAN_PARAMETAR,
+  OPIS_ODBIJANJA,
   opisZaLog,
   podeliPoruku,
   prozorOtvoren,
   tokenIzOdgovora,
+  vrstaOdbijanja,
   WEBHOOK_POLJA_REDOM,
 } from "@/lib/asistent/kanali/instagram-pravila";
 import { stanjeTokena } from "@/lib/asistent/odrzavanje-pravila";
@@ -97,15 +99,16 @@ export function igPodesen(): boolean {
 // Greška Instagram API-ja bez osetljivih podataka: samo kod i kratak opis.
 export class IgGreska extends Error {
   kod: number | null;
-  constructor(sta: string, kod: number | null, opis: string) {
-    super(`${sta}${kod != null ? ` (kod ${kod})` : ""}${opis ? `: ${opis}` : ""}`);
+  podkod: number | null;
+  opis: string; // vrsta i poruka API-ja, bez osetljivih nizova
+  constructor(sta: string, kod: number | null, opis: string, podkod: number | null = null) {
+    super(`${sta}${kod != null ? ` (kod ${kod}${podkod != null ? `/${podkod}` : ""})` : ""}${opis ? `: ${opis}` : ""}`);
     this.name = "IgGreska";
     this.kod = kod;
+    this.podkod = podkod;
+    this.opis = opis;
   }
 }
-
-// Kod 190 = token nije ispravan ili je istekao (nalog treba ponovo povezati).
-const KOD_LOS_TOKEN = 190;
 
 async function procitaj(sta: string, zahtev: Promise<Response>): Promise<Record<string, unknown>> {
   let res: Response;
@@ -119,8 +122,10 @@ async function procitaj(sta: string, zahtev: Promise<Response>): Promise<Record<
   if (!res.ok || !telo) {
     const g = (telo?.error && typeof telo.error === "object" ? telo.error : telo) as Record<string, unknown> | null;
     const kod = typeof g?.code === "number" ? g.code : res.status;
+    // Podkod razdvaja uzroke istog koda (200 = nema dozvole, kupac nedostupan, isključen pristup…).
+    const podkod = typeof g?.error_subcode === "number" ? g.error_subcode : null;
     // vrsta + poruka API-ja (bez dugih nizova): sama vrsta („IGApiException“) ne kaže šta ne valja
-    throw new IgGreska(sta, kod, opisZaLog([g?.type ?? g?.error_type, g?.message ?? g?.error_message]));
+    throw new IgGreska(sta, kod, opisZaLog([g?.type ?? g?.error_type, g?.message ?? g?.error_message, g?.error_user_msg]), podkod);
   }
   return telo;
 }
@@ -285,7 +290,9 @@ export async function igStanje(userId: string): Promise<IgStanje> {
 
 // ── Slanje ─────────────────────────────────────────────────────────
 
-export type RazlogNeslanja = "nema_veze" | "prozor" | "greska";
+// "odbijeno" = Instagram ne dozvoljava slanje baš ovom kupcu (nema dozvole,
+// kupac ne prima poruke): ponovni pokušaj ne pomaže, odgovara se iz Instagrama.
+export type RazlogNeslanja = "nema_veze" | "prozor" | "odbijeno" | "greska";
 
 export type IshodSlanja = { poslato: true; mid: string } | { poslato: false; razlog: RazlogNeslanja; opis: string };
 
@@ -336,12 +343,16 @@ export async function posaljiKupcu(
     } catch (e) {
       const opis = e instanceof IgGreska ? e.message : "slanje nije uspelo";
       console.error(`[asistent/instagram] ${opis}`);
-      if (e instanceof IgGreska && e.kod === KOD_LOS_TOKEN) {
-        return { poslato: false, razlog: "nema_veze", opis: "Instagram je odbio pristup: nalog treba ponovo povezati" };
-      }
       // prvi deo nije otišao → ništa nije poslato; kasniji deo → kupac ima početak poruke
-      if (i === 0) return { poslato: false, razlog: "greska", opis };
-      break;
+      if (i > 0) break;
+      if (!(e instanceof IgGreska)) return { poslato: false, razlog: "greska", opis };
+      const vrsta = vrstaOdbijanja(e.kod, e.podkod);
+      if (vrsta === "ostalo") return { poslato: false, razlog: "greska", opis };
+      if (vrsta === "token" || vrsta === "pristup_iskljucen") return { poslato: false, razlog: "nema_veze", opis: OPIS_ODBIJANJA[vrsta] };
+      if (vrsta === "prozor") return { poslato: false, razlog: "prozor", opis: OPIS_ODBIJANJA.prozor };
+      // Uz rečenicu ide i ono što je Instagram javio (kod i poruka), da se uzrok vidi i bez loga.
+      const tehnicki = `kod ${e.kod}${e.podkod != null ? `/${e.podkod}` : ""}${e.opis ? `: ${e.opis}` : ""}`;
+      return { poslato: false, razlog: "odbijeno", opis: `${OPIS_ODBIJANJA[vrsta]} (${tehnicki})` };
     }
   }
   return { poslato: true, mid: prviMid };

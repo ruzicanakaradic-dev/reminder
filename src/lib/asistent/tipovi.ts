@@ -154,6 +154,22 @@ export type Poruka = {
   created_at: string;
 };
 
+// Poruka koju je asistent napisao, a kanal je NIJE isporučio kupcu (Instagram je
+// odbio slanje). Ostaje u prepisci da je vlasnica vidi i pošalje sama; oznaka je
+// u polju `greska`, pa ne treba novo polje u šemi. Model takvu poruku ne dobija
+// kao nešto što je kupcu rečeno.
+export const NEPOSLATO = "nije_poslato";
+
+export function oznakaNeposlate(opis: string): string {
+  return `${NEPOSLATO}: ${opis}`;
+}
+
+// Zašto poruka nije poslata; null = poruka je poslata (ili nije asistentova neposlata).
+export function razlogNeposlate(greska: string | null | undefined): string | null {
+  if (!greska || !greska.startsWith(NEPOSLATO)) return null;
+  return greska.slice(NEPOSLATO.length).replace(/^:\s*/, "").trim() || "slanje nije uspelo";
+}
+
 // ── Nacrti porudžbina ──────────────────────────────────────────────
 
 export type StatusNacrta = "na_cekanju" | "potvrdjen" | "odbijen" | "istekao";

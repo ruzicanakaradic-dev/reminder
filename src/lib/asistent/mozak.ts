@@ -1,7 +1,7 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { obavesti } from "@/lib/asistent/obavestenja";
-import type { AsistentPodesavanja, Poruka, Razgovor } from "@/lib/asistent/tipovi";
+import { oznakaNeposlate, type AsistentPodesavanja, type Poruka, type Razgovor } from "@/lib/asistent/tipovi";
 import { ALATI, izvrsiAlat, type KontekstAlata } from "@/lib/asistent/alati";
 import {
   izmeniRazgovor,
@@ -85,14 +85,25 @@ export type OpcijeObrade = {
   porukaId?: string;
   debounceMs?: number;
   // Slanje odgovora kupcu (Instagram Send API u F4). Test chat ne šalje ništa:
-  // odgovor se čita iz baze.
-  posalji?: (razgovor: Razgovor, tekst: string) => Promise<{ mid?: string } | void>;
+  // odgovor se čita iz baze. Kad kanal ne isporuči poruku, vraća `neposlato`
+  // (zašto): odgovor tada ostaje u prepisci kao neposlat, a razgovor ide vlasnici.
+  posalji?: (razgovor: Razgovor, tekst: string) => Promise<{ mid?: string; neposlato?: string } | void>;
   // SAMO za eval skriptu: zamena podešavanja i zauzetosti, da scenario ne zavisi
   // od toga šta je trenutno u bazi. API rute ovo nikad ne prosleđuju.
   proba?: { podesavanja?: Partial<AsistentPodesavanja>; zauzeto?: Record<string, number> };
 };
 
 const pauza = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+// Slanje kupcu koje ne baca: neuspeh je podatak (`neposlato`), ne izuzetak, da
+// napisan odgovor ne nestane zajedno sa greškom kanala.
+async function isporuci(opcije: OpcijeObrade, razgovor: Razgovor, tekst: string): Promise<{ mid?: string; neposlato?: string }> {
+  try {
+    return (await opcije.posalji?.(razgovor, tekst)) ?? {};
+  } catch (e) {
+    return { neposlato: e instanceof Error && e.message ? e.message.slice(0, 200) : "slanje nije uspelo" };
+  }
+}
 
 export function asistentModel(): string {
   return process.env.ASISTENT_MODEL?.trim() || PODRAZUMEVANI_MODEL;
@@ -346,23 +357,43 @@ async function obradiZakljucan(userId: string, razgovorId: string, opcije: Opcij
     );
     const modelMs = Date.now() - modelOd;
     const slanjeOd = Date.now();
-    const poslato = await opcije.posalji?.(razgovor, tekst);
+    const poslato = await isporuci(opcije, razgovor, tekst);
     // Gde odlazi vreme do odgovora (bez sadržaja): po ovome se podešava brzina.
     console.info(
-      `[asistent] trajanje: čekanje ${cekanjeMs} ms, priprema ${pripremaMs} ms, model ${modelMs} ms (${racun.poziva} poziva, ${koraci.length} alata), slanje ${Date.now() - slanjeOd} ms`
+      `[asistent] trajanje: čekanje ${cekanjeMs} ms, priprema ${pripremaMs} ms, model ${modelMs} ms (${racun.poziva} poziva, ${koraci.length} alata), slanje ${Date.now() - slanjeOd} ms${poslato.neposlato ? " (nije poslato)" : ""}`
     );
     const poruka = await upisiPoruku(userId, razgovorId, {
       smer: "bot",
       tekst,
-      mid: poslato?.mid,
+      mid: poslato.mid,
       tokeni_ulaz: racun.potrosnja.ulaz,
       tokeni_izlaz: racun.potrosnja.izlaz,
       tokeni_kes: racun.potrosnja.kes_citanje,
       trosak_usd: racun.usd,
+      greska: poslato.neposlato ? oznakaNeposlate(poslato.neposlato) : undefined,
     });
-    ishod = { status: "odgovoreno", poruka, koraci, trosak_usd: racun.usd, nacrtId: k.nacrtId, predato: k.predato };
-    if (k.predato && !test) {
-      await obavesti(userId, { title: "Asistent ti je predao razgovor", body: k.predato, url: "/asistent", tag: `asistent-predaja-${razgovorId}` });
+    if (poslato.neposlato) {
+      // Odgovor je napisan, ali kupac ga nije dobio: ostaje u prepisci kao neposlat,
+      // razgovor ide vlasnici (da asistent ne piše dalje u prazno) i ona to odmah saznaje.
+      ishod = { status: "greska", greska: `odgovor nije poslat: ${poslato.neposlato}`, poruka, koraci, trosak_usd: racun.usd };
+      await izmeniRazgovor(userId, razgovorId, { rezim: "ruzica", rezim_do: null });
+      await upisiPoruku(userId, razgovorId, {
+        smer: "sistem",
+        tekst: `Odgovor asistenta nije poslat kupcu: ${poslato.neposlato}. Razgovor je predat tebi; odgovori kupcu iz Instagrama.`,
+      });
+      if (!test) {
+        await obavesti(userId, {
+          title: "Asistent nije mogao da pošalje odgovor",
+          body: `Kupac čeka odgovor. Odgovori mu iz Instagrama. (${poslato.neposlato})`,
+          url: `/asistent/razgovor/${razgovorId}`,
+          tag: `asistent-slanje-${razgovorId}`,
+        });
+      }
+    } else {
+      ishod = { status: "odgovoreno", poruka, koraci, trosak_usd: racun.usd, nacrtId: k.nacrtId, predato: k.predato };
+      if (k.predato && !test) {
+        await obavesti(userId, { title: "Asistent ti je predao razgovor", body: k.predato, url: "/asistent", tag: `asistent-predaja-${razgovorId}` });
+      }
     }
   } catch (e) {
     // 6) Fallback: kupac jednom dobija neutralnu poruku, razgovor ide vlasnici.
@@ -370,19 +401,24 @@ async function obradiZakljucan(userId: string, razgovorId: string, opcije: Opcij
     console.error(`[asistent] obrada nije uspela: ${greska}`);
     ishod = { status: "greska", greska, poruka: null, koraci, trosak_usd: racun.usd };
     try {
-      const poslato = await opcije.posalji?.(razgovor, FALLBACK_PORUKA);
+      const poslato = await isporuci(opcije, razgovor, FALLBACK_PORUKA);
       ishod.poruka = await upisiPoruku(userId, razgovorId, {
         smer: "bot",
         tekst: FALLBACK_PORUKA,
-        mid: poslato?.mid,
+        mid: poslato.mid,
         tokeni_ulaz: racun.potrosnja.ulaz,
         tokeni_izlaz: racun.potrosnja.izlaz,
         tokeni_kes: racun.potrosnja.kes_citanje,
         trosak_usd: racun.usd,
-        greska,
+        greska: poslato.neposlato ? oznakaNeposlate(poslato.neposlato) : greska,
       });
       await izmeniRazgovor(userId, razgovorId, { rezim: "ruzica", rezim_do: null });
-      await upisiPoruku(userId, razgovorId, { smer: "sistem", tekst: `Asistent nije uspeo da odgovori (${greska}). Razgovor je predat vlasnici.` });
+      await upisiPoruku(userId, razgovorId, {
+        smer: "sistem",
+        tekst:
+          `Asistent nije uspeo da odgovori (${greska}). Razgovor je predat vlasnici.` +
+          (poslato.neposlato ? ` Ni zamenska poruka nije poslata kupcu: ${poslato.neposlato}.` : ""),
+      });
       if (!test) {
         await obavesti(userId, { title: "Asistent nije uspeo da odgovori", body: `Kupac čeka odgovor. (${greska})`, url: "/asistent", tag: `asistent-greska-${razgovorId}` });
       }

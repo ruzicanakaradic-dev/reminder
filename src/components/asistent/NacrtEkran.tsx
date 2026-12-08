@@ -35,7 +35,7 @@ export type RazgovorZaEkran = {
   kupac_username: string | null;
 };
 
-export type PorukaZaEkran = { id: string; smer: SmerPoruke; tekst: string; slike: string[]; prilozi: Prilog[] };
+export type PorukaZaEkran = { id: string; smer: SmerPoruke; tekst: string; slike: string[]; prilozi: Prilog[]; neposlato?: boolean };
 
 type CustomerLite = { ime: string; telefon: string | null; grad: string | null; adresa: string | null };
 
@@ -195,6 +195,7 @@ export function NacrtEkran({
                     <PriloziPoruke slike={m.slike} prilozi={m.prilozi} imaTekst={m.tekst !== ""} />
                     {m.tekst}
                   </div>
+                  {m.neposlato && <span className="text-[11px] font-bold mt-0.5" style={{ color: "var(--brand)" }}>nije poslato kupcu</span>}
                 </div>
               )
             )}

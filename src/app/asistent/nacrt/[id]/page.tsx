@@ -3,6 +3,7 @@ import { pocketbaseConfigured } from "@/lib/pb/server";
 import { getCustomers, getProductNames, getSettings } from "@/lib/data";
 import { porukeZaOdbijanje, ucitajNacrt } from "@/lib/asistent/nacrti";
 import { preKoliko } from "@/lib/asistent/nacrt-pravila";
+import { razlogNeposlate } from "@/lib/asistent/tipovi";
 import { SetupNotice } from "@/components/SetupNotice";
 import { NacrtEkran } from "@/components/asistent/NacrtEkran";
 
@@ -36,7 +37,7 @@ export default async function NacrtPage({ params }: { params: Promise<{ id: stri
       }}
       test={test}
       razgovor={razgovor ? { kanal: razgovor.kanal, rezim: razgovor.rezim, kupac_username: razgovor.kupac_username } : null}
-      poruke={poruke.map((m) => ({ id: m.id, smer: m.smer, tekst: m.tekst, slike: m.prilozi, prilozi: m.drugi_prilozi }))}
+      poruke={poruke.map((m) => ({ id: m.id, smer: m.smer, tekst: m.tekst, slike: m.prilozi, prilozi: m.drugi_prilozi, neposlato: razlogNeposlate(m.greska) != null }))}
       odbijanje={odbijanje}
       customers={customers.map((c) => ({ ime: c.ime, telefon: c.telefon, grad: c.grad, adresa: c.adresa }))}
       products={products}

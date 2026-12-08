@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { pocketbaseConfigured } from "@/lib/pb/server";
 import { ucitajRazgovor } from "@/lib/asistent/razgovori";
 import { preKoliko } from "@/lib/asistent/nacrt-pravila";
+import { razlogNeposlate } from "@/lib/asistent/tipovi";
 import { SetupNotice } from "@/components/SetupNotice";
 import { RazgovorEkran } from "@/components/asistent/RazgovorEkran";
 import { nazivKupca } from "@/components/asistent/RazgovorKartica";
@@ -28,15 +29,19 @@ export default async function RazgovorPage({ params }: { params: Promise<{ id: s
       kupacPisao={razgovor.poslednja_kupac ? preKoliko(razgovor.poslednja_kupac) : null}
       nacrtId={nacrtId}
       prikupljeno={prikupljeno}
-      poruke={poruke.map((m) => ({
-        id: m.id,
-        smer: m.smer,
-        tekst: m.tekst,
-        slike: m.prilozi,
-        prilozi: m.drugi_prilozi,
-        greska: m.greska != null,
-        vreme: preKoliko(m.created_at),
-      }))}
+      poruke={poruke.map((m) => {
+        const neposlato = razlogNeposlate(m.greska);
+        return {
+          id: m.id,
+          smer: m.smer,
+          tekst: m.tekst,
+          slike: m.prilozi,
+          prilozi: m.drugi_prilozi,
+          greska: m.greska != null && neposlato == null,
+          neposlato,
+          vreme: preKoliko(m.created_at),
+        };
+      })}
     />
   );
 }

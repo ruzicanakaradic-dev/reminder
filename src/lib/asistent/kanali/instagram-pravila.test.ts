@@ -4,6 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   opisZaLog,
+  OPIS_ODBIJANJA,
+  vrstaOdbijanja,
   WEBHOOK_POLJA_REDOM,
   OZNAKA_DRUGOG_PRILOGA,
   istekTokena,
@@ -456,3 +458,28 @@ test("opisZaLog: spaja vrstu i poruku, izbacuje sve što liči na token", () => 
   assert.equal(opisZaLog(["a".repeat(10) + " " + "b ".repeat(300)], 50).length, 50);
 });
 
+
+test("vrstaOdbijanja: kod 200 bez poznatog podkoda = Instagram ne dozvoljava slanje tom kupcu", () => {
+  // Ovo je stiglo za pravog kupca: „(kod 200): IGApiException — Permissions error“.
+  assert.equal(vrstaOdbijanja(200, null), "bez_dozvole");
+  assert.equal(vrstaOdbijanja(200, 2018028), "bez_dozvole");
+  assert.match(OPIS_ODBIJANJA.bez_dozvole, /nije dozvolio slanje ovom kupcu/);
+});
+
+test("vrstaOdbijanja: podkod razdvaja uzroke istog koda", () => {
+  assert.equal(vrstaOdbijanja(200, 1545041), "nedostupan");
+  assert.equal(vrstaOdbijanja(10, 2018108), "nedostupan");
+  assert.equal(vrstaOdbijanja(551, null), "nedostupan");
+  assert.equal(vrstaOdbijanja(200, 2534041), "pristup_iskljucen");
+  assert.equal(vrstaOdbijanja(10, 2534022), "prozor");
+  assert.equal(vrstaOdbijanja(10, 2018278), "prozor");
+  assert.equal(vrstaOdbijanja(190, null), "token");
+  assert.equal(vrstaOdbijanja(190, 463), "token");
+});
+
+test("vrstaOdbijanja: nepoznato ostaje obična greška (može ponovo)", () => {
+  assert.equal(vrstaOdbijanja(null, null), "ostalo");
+  assert.equal(vrstaOdbijanja(500, null), "ostalo");
+  assert.equal(vrstaOdbijanja(10, null), "ostalo");
+  assert.equal(vrstaOdbijanja(100, 2534014), "ostalo");
+});
