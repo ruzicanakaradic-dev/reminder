@@ -627,3 +627,84 @@ Urađeno po §6 i §11/F3. Bez izmene šeme: sve staje u postojeća pravila kole
   uslovni upis sa korisničkim tokenom). Dugme se zaključava dok zahtev traje; šire rešenje nije rađeno.
 - Pravi nacrt ne može da nastane pre Instagrama (F4), pa je put Potvrdi pokriven unit testovima
   (`nacrt-pravila.test.ts`) i proverom ekrana, a prvi put će se izvršiti uživo u F4.
+
+## Dodatak: odluke iz F4 (Instagram)
+
+Urađeno po §5, §9 i §11/F4. Meta dokumentacija je proverena 8. dec 2026 (developers.facebook.com, Instagram Platform →
+Instagram API with Instagram Login). Uputstvo za Igora: `docs/asistent-meta-podesavanje.md`.
+
+**Šta je urađeno**
+- `kanali/instagram-pravila.ts` — ČISTA pravila (bez baze i mreže, pokrivena testovima): potpis webhooka, čitanje webhook
+  poruke, odluka o echo-u, prozor, deljenje poruke na 1000 bajtova, OAuth `state`.
+- `kanali/instagram.ts` — mrežni deo: OAuth (kod → kratkotrajni → dugotrajni token), `/me`, pretplata na webhook, Send API,
+  profil kupca, obnova tokena. `kanali/instagram-prijem.ts` — webhook događaj → upis poruke → `obradiRazgovor`.
+- Rute: `/api/asistent/instagram/webhook` (GET provera, POST potpis + `after()`), `/connect`, `/callback`.
+- `posleOdluke()` u `nacrti.ts` za kanal `instagram` stvarno šalje `poruka_potvrde` / poruku odbijanja.
+- `razgovori.ts` + tab „Razgovori“ + ekran `/asistent/razgovor/[id]`; kartica „Instagram“ u tabu Podešavanja.
+- `odrzavanje-pravila.ts` (čisto, testirano) + `odrzavanje.ts` + `/api/cron/asistent` + korak u `.github/workflows/reminders.yml`.
+
+**Šema (jedna izmena)**
+- `nacrti_porudzbina.podsetnik_poslat` (bool): vlasnica je dobila podsetnik da nacrt čeka duže od 24 h. Bez tog polja bi se
+  podsetnik ponavljao na svakih 30 min. **Dok se šema ne uveze, podsetnik se ne šalje** (kod prepoznaje da polja nema);
+  sve ostalo radi i bez uvoza.
+
+**Odstupanja od spec-a i zašto**
+- **Prekid veze je server akcija, ne ruta** (`prekiniIgVezuAction`): §1 navodi `disconnect/route.ts`. Akcija ima ugrađenu
+  zaštitu od CSRF-a i isti obrazac kao ostale izmene u aplikaciji. Red u `ig_veze` se briše; odjava pretplate kod Mete se
+  samo pokušava.
+- **Webhook polja:** pretplata je na `messages,message_echoes`. Tabela polja u dokumentaciji navodi `message_echoes` kao
+  posebno polje za Instagram Login; kod čita echo isto, pod kojim god poljem stigao (`message.is_echo`).
+- **Koji ID se čuva:** `ig_veze.ig_user_id` je `user_id` iz `GET /me` (ID profesionalnog naloga) — dokumentacija kaže da je
+  to vrednost `entry.id` u webhooku. `user_id` iz odgovora razmene koda se NE koristi (dokumentacija ne potvrđuje da je isti).
+- **Echo i trka sa upisom:** echo naše poruke ume da stigne pre nego što je njen `mid` upisan. Zato se pre odluke „vlasnica
+  je pisala ručno“ proverava tri puta (odmah, posle 2,5 s i posle još 5 s), i po `mid`-u i po tekstu onoga što je aplikacija
+  poslala u poslednja 3 minuta (`jeNasEcho`). Tekst pokriva i delove duge poruke.
+- **Duga poruka:** Send API prima do 1000 bajtova (ne znakova). Duži tekst se deli na više poruka; u bazu se upisuje jedan
+  red sa `mid`-om prvog dela.
+- **Ručna poruka vlasnice:** razgovor koji je već trajno preuzet (`ruzica` bez roka) ili pauziran se ne dira; inače
+  `ruzica` do 23:59:59 po Beogradu. Isto važi i kad odgovori iz aplikacije (tab Razgovori).
+- **Prozor je uvek 24 h.** Dokumentacija kaže da posle klika na Click-to-Direct oglas prozor „može da traje do 7 dana“ —
+  nije garancija, pa se na to ne oslanjamo. Referral sa oglasa se samo beleži (`razgovori.izvor = "ad"`).
+- **Human Agent tag (7 dana)** nije korišćen: traži posebno odobrenje, a van prozora ekran ionako upućuje na ručni odgovor.
+- **Follow-up ne ide noću:** samo 09:00–21:00 po Beogradu (u §9 nema tog uslova). Oznaka `follow_up_poslat` se upisuje PRE
+  slanja, pa druga poruka ne ide ni ako slanje pukne. Jedan follow-up po razgovoru, zauvek (ne resetuje se).
+- **Tab Razgovori ima i ručni odgovor** kupcu (najavljeno u dodatku F3) i treći režim „Pauziraj“ (§6). Prikazuje samo
+  Instagram razgovore; test chat ima svoj ekran.
+- **Slike kupca se ne preuzimaju:** u `poruke.prilozi` i `prikupljeno.prilozi` ostaje Instagram URL, koji vremenom ističe.
+  Preuzimanje bi tražilo novo fajl-polje i skladište; ostavljeno za kasnije (otvoreno pitanje iz F3).
+- **Prilozi koji nisu slika** (glas, video, deljena objava, nepodržana poruka): u prepisku ide oznaka
+  „[Kupac je poslao sadržaj koji asistent ne može da otvori]“, pa model pita ili predaje vlasnici.
+- **Poruke se čuvaju i kad je asistent isključen** (nalog povezan): vide se u tabu Razgovori, a asistent ćuti.
+- **Cron je zatvoren bez tajne:** `/api/cron/asistent` vraća 401 i kad `CRON_SECRET` nije podešen, i prima tajnu samo u
+  zaglavlju `Authorization` (postojeći cron za podsetnike prima i `?secret=`). `vercel.json` nije menjan: poziva ga samo
+  GitHub Actions na 30 min.
+- **Istekao Instagram token:** ne može da se obnovi. Vlasnica dobija jedan push, a `webhook_aktivan` prelazi na `false`
+  (ekran prikazuje „Ne radi“ i dugme „Poveži ponovo“).
+- **Neuspelo slanje odgovora asistenta:** vlasnica dobija push „Asistent nije mogao da pošalje odgovor“.
+- **Brisanje poruka starijih od 180 dana:** najviše 200 po korisnici po pozivu (cron ide na 30 min, pa sustiže).
+
+**Bezbednost**
+- Webhook: potpis se proverava nad sirovim telom, vremenski bezbedno, pre bilo kakve obrade; loš potpis → 401. Korisnica se
+  određuje samo iz `ig_veze` po `entry.id`.
+- Dva upita u `db.ts` nužno NE idu kroz `zaKorisnicu()` i tako su i označena: `vezaPoIgNalogu()` (tu se korisnica tek
+  određuje, po jedinstvenom `ig_user_id`) i `korisniceSaAsistentom()` (spisak za cron). Sve ostalo ide sa `userId`.
+- OAuth `state` = nonce + HMAC(nonce, korisnica). Nonce je i u httpOnly kolačiću vezanom za callback putanju, pa callback
+  prolazi samo za istu prijavljenu korisnicu (`pbUserVerified()`) iz istog pregledača.
+- Token: samo u `ig_veze` i u pozivima ka Instagramu. Greške Instagram API-ja se beleže kao kod + kratak opis, bez adresa
+  (GET adrese nose token). Ekran dobija `IgStanje` (bez tokena).
+- Instagram nalog već povezan sa drugim nalogom aplikacije se odbija.
+
+**Proveriti na stvarnom webhooku (dokumentacija ne potvrđuje)**
+1. Kojom tajnom Meta potpisuje webhook za Instagram Login: tajnom Instagram aplikacije (`META_IG_APP_SECRET`) ili tajnom
+   Meta aplikacije. Kod prihvata obe ako se podesi i opcioni `META_APP_SECRET`.
+2. Da li echo stiže pod `message_echoes` ili pod `messages` (kod radi u oba slučaja, ali polje mora biti izabrano u panelu).
+3. Da li je `user_id` iz `GET /me` zaista `entry.id` u webhooku (dokumentacija kaže da jeste).
+4. Tačan oblik referral-a sa oglasa (`message.referral.source = "ADS"`).
+5. `DELETE /{ig-id}/subscribed_apps` pri prekidu veze (nije u dokumentaciji koju smo čitali; neuspeh se ignoriše).
+6. Verzija API-ja `v27.0` (iz primera u dokumentaciji) — konstanta `VERZIJA` u `kanali/instagram.ts`.
+
+**Šta nije provereno uživo:** OAuth, webhook, slanje i cron nisu mogli da se probaju (nema `.env.local`, PocketBase-a ni Meta
+aplikacije), a ekrani nisu pregledani u pregledaču. Provereno je: unit testovi čistih pravila, tipovi, ESLint i build.
+
+**Šta nije u F4 (ostaje za F5):** Live mode, App Review, Business Verification, gašenje starog automatskog odgovora,
+puštanje za prave kupce, pregled metrika iz §12.
