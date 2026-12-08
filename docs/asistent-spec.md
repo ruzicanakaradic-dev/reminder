@@ -947,3 +947,32 @@ vokativu: „Hvala vam, Pero“. Igor: voditi računa o gramatici.
 
 **Eval:** scenario 21 „Oslovljavanje po imenu (vokativ)“ (ukupno 21). Kroz pravi model NIJE pušten pri pisanju.
 
+
+## Dodatak: najmanja količina važi za celu porudžbinu (8. dec 2026)
+
+Kupac je u istoj porudžbini tražio više proizvoda, među njima 1 kg minjona, a asistent mu je odgovorio da ništa ne
+može ispod 2 kg. Igor: minimum od 2 kg važi za celu porudžbinu. Samo kad kupac poručuje jedan proizvod, taj proizvod
+mora da ima 2 kg; uz druge proizvode može i manje (1 kg minjona + 0,5 kg sitnih kolača + torta).
+
+**Pravilo (izmena §3 validacije, `proveriPrikupljeno`)**
+- `min_kolicina` iz kataloga se za proizvod na kilogram poredi sa količinom tog proizvoda kad je on jedini u
+  porudžbini, a sa ukupnom težinom porudžbine kad ima više proizvoda. Proizvod prolazi ako ima svoj minimum ILI ako
+  cela porudžbina ima bar toliko kilograma.
+- Nije uvedeno novo podešavanje: pravilo se čita iz kataloga, pa važi za svaku korisnicu sa njenim minimumima. Kad
+  proizvodi imaju različite minimume, svaki se meri sa zbirom (uz 2,5 kg ukupno prolazi proizvod sa minimumom 2 kg, a
+  ne prolazi onaj sa minimumom 3 kg).
+- Komad i kutija nemaju težinu: za njih minimum ostaje po proizvodu i ne ulaze u zbir kilograma (20 komada uz 1 kg
+  torte ne čini porudžbinu od 2 kg).
+- Dok neki proizvod nije prepoznat ili nema količinu, zbir nije konačan, pa se o težini još ne sudi: model prvo
+  razjasni proizvod, a tek onda dobija poruku o minimumu.
+- Poruke za model: za jedan proizvod „kad se poručuje samo ovaj proizvod, najmanja porudžbina je X … manja količina
+  može ako kupac uz to poruči još nešto“; za više proizvoda jedna poruka sa zbirom („Cela porudžbina ima ukupno X kg,
+  a najmanje je Y kg ukupno“), ne po jedna za svaki proizvod.
+
+**Asistent (model)**
+- Novo pravilo u delu ISTINA I GRANICE: najmanja količina iz kataloga važi kad kupac poručuje samo taj proizvod; manju
+  količinu model ne odbija sam, nego sačuva sve proizvode i prenese ono što alat vrati. Kupcu koji traži manje od
+  minimuma jednog proizvoda kaže minimum i da manje može uz još nešto.
+- Zaglavlje kataloga u promptu: „najmanja količina (kad se poručuje samo taj proizvod)“. Isto objašnjenje stoji na
+  ekranu podešavanja, iznad kataloga.
+- Eval scenario 22: 1 kg sitnih kolača + 1 kg minjona → nacrt sa oba proizvoda, bez priče o minimumu.

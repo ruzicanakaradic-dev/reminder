@@ -654,10 +654,9 @@ export function proveriPrikupljeno(ulaz: PrikupljenaPolja, pravila: PravilaPorud
   let grad_na_spisku: boolean | null = null;
   const p: PrikupljenaPolja = { ...ulaz, stavke: [] };
 
-  // Proizvodi: moraju postojati u katalogu, količina bar minimalna.
-  let zbir = 0;
-  let ukupnoKg = 0;
+  // Proizvodi: moraju postojati u katalogu i imati količinu.
   const nepoznate: PrikupljenaStavka[] = [];
+  const saKolicinom: { k: KatalogStavka; kolicina: number }[] = [];
   for (const s of ulaz.stavke ?? []) {
     const nadjeno = nadjiProizvod(pravila.katalog, s.naziv, s.kategorija);
     if (nadjeno.vrsta === "nema") {
@@ -675,15 +674,51 @@ export function proveriPrikupljeno(ulaz: PrikupljenaPolja, pravila: PravilaPorud
     const stavka: PrikupljenaStavka = { naziv: k.naziv, kategorija: k.kategorija, kolicina: s.kolicina, jedinica: k.jedinica };
     p.stavke.push(stavka);
     if (!(s.kolicina > 0)) {
-      fali.push({ polje: "stavke", razlog: `Nedostaje količina za „${k.naziv}“ (najmanje ${kol(k.min_kolicina, k.jedinica)}).` });
+      fali.push({ polje: "stavke", razlog: `Nedostaje količina za „${k.naziv}“.` });
       continue;
     }
-    if (s.kolicina < k.min_kolicina) {
-      fali.push({ polje: "stavke", razlog: `„${k.naziv}“: najmanja porudžbina je ${kol(k.min_kolicina, k.jedinica)}, a traženo je ${kol(s.kolicina, k.jedinica)}.` });
-      continue;
+    saKolicinom.push({ k, kolicina: s.kolicina });
+  }
+
+  // Najmanja količina. Za proizvod na kilogram minimum iz kataloga važi kad se
+  // poručuje SAMO on; u porudžbini sa više proizvoda dovoljno je da cela
+  // porudžbina ima bar toliko kilograma (1 kg minjona + 1 kg sitnih kolača uz
+  // minimum 2 kg prolazi). Komad i kutija nemaju težinu: za njih minimum ostaje po proizvodu.
+  // Dok neki proizvod nije prepoznat ili nema količinu, zbir nije konačan, pa se o
+  // težini još ne sudi (inače bi model kupcu tražio više pre nego što zna šta je poručeno).
+  const nereseno = nepoznate.length > 0 || saKolicinom.length < p.stavke.length;
+  let zbir = 0;
+  const ukupnoKg = Math.round(saKolicinom.reduce((z, x) => z + (x.k.jedinica === "kg" ? x.kolicina : 0), 0) * 100) / 100;
+  const viseProizvoda = saKolicinom.length > 1;
+  const ispodUkupno: { k: KatalogStavka; kolicina: number }[] = [];
+  for (const { k, kolicina } of saKolicinom) {
+    const dovoljno = kolicina >= k.min_kolicina || (k.jedinica === "kg" && viseProizvoda && ukupnoKg >= k.min_kolicina);
+    if (dovoljno) {
+      zbir += kolicina * k.cena_po_kg;
+    } else if (k.jedinica !== "kg") {
+      fali.push({ polje: "stavke", razlog: `„${k.naziv}“: najmanja porudžbina je ${kol(k.min_kolicina, k.jedinica)}, a traženo je ${kol(kolicina, k.jedinica)}.` });
+    } else if (nereseno) {
+      // još se ne sudi (vidi gore)
+    } else if (viseProizvoda) {
+      ispodUkupno.push({ k, kolicina });
+    } else {
+      fali.push({
+        polje: "stavke",
+        razlog:
+          `„${k.naziv}“: kad se poručuje samo ovaj proizvod, najmanja porudžbina je ${kol(k.min_kolicina, "kg")}, a traženo je ${kol(kolicina, "kg")}. ` +
+          `Manja količina može ako kupac uz to poruči još nešto, tako da cela porudžbina ima najmanje ${kol(k.min_kolicina, "kg")}. Reci mu obe mogućnosti.`,
+      });
     }
-    zbir += s.kolicina * k.cena_po_kg;
-    if (k.jedinica === "kg") ukupnoKg += s.kolicina;
+  }
+  if (ispodUkupno.length) {
+    const najmanje = Math.max(...ispodUkupno.map((x) => x.k.min_kolicina));
+    const koji = ispodUkupno.map((x) => `${x.k.naziv} (${kol(x.kolicina, "kg")})`).join(", ");
+    fali.push({
+      polje: "stavke",
+      razlog:
+        `Cela porudžbina ima ukupno ${kol(ukupnoKg, "kg")}, a najmanje je ${kol(najmanje, "kg")} ukupno, svi proizvodi zajedno (zbog: ${koji}). ` +
+        `Pojedinačna količina sme da bude manja, zbir ne. Predloži kupcu da poveća količinu ili doda još nešto.`,
+    });
   }
   if ((ulaz.stavke ?? []).length === 0) fali.push({ polje: "stavke", razlog: "Nije izabran nijedan proizvod." });
   // Neprepoznato se pamti odvojeno (ne u `stavke`): model ga i dalje dobija samo kroz „fali“.

@@ -212,6 +212,82 @@ test("proveriPrikupljeno: količina ispod minimuma blokira i kaže minimum", () 
   assert.equal(r.okvirna_cena, null);
 });
 
+test("minimum: kad je proizvod sam, poruka kaže i da manje može uz još nešto", () => {
+  const r = proveriPrikupljeno({ ...puna, stavke: [{ naziv: "Classic Box", kolicina: 1, jedinica: "kg" }] }, PRAVILA);
+  assert.match(r.fali[0].razlog, /kad se poručuje samo ovaj proizvod, najmanja porudžbina je 3 kg, a traženo je 1 kg/);
+  assert.match(r.fali[0].razlog, /Manja količina može ako kupac uz to poruči još nešto[^.]*najmanje 3 kg/);
+});
+
+test("minimum: u porudžbini sa više proizvoda važi za ukupnu težinu, ne po proizvodu", () => {
+  // Classic Box i minjoni imaju minimum 3 kg, Reforma 2 kg.
+  const dovoljno = proveriPrikupljeno(
+    { ...puna, stavke: [{ naziv: "Classic Box", kolicina: 1, jedinica: "kg" }, { naziv: "cokoladni minjoni", kolicina: 2, jedinica: "kg" }] },
+    PRAVILA
+  );
+  assert.deepEqual(dovoljno.fali, []);
+  assert.equal(dovoljno.okvirna_cena, 3 * 2200);
+
+  // Igorov primer: 1 kg minjona + 0,5 kg sitnih kolača + torta.
+  const primer = proveriPrikupljeno(
+    {
+      ...puna,
+      stavke: [
+        { naziv: "cokoladni minjoni", kolicina: 1, jedinica: "kg" },
+        { naziv: "Classic Box", kolicina: 0.5, jedinica: "kg" },
+        { naziv: "Reforma", kolicina: 2, jedinica: "kg" },
+      ],
+    },
+    PRAVILA
+  );
+  assert.deepEqual(primer.fali, []);
+  assert.equal(primer.okvirna_cena, 3.5 * 2200);
+  assert.equal(primer.prikupljeno.stavke.length, 3);
+});
+
+test("minimum: više proizvoda, ali ukupno premalo — jedna poruka sa zbirom", () => {
+  const r = proveriPrikupljeno(
+    { ...puna, stavke: [{ naziv: "Classic Box", kolicina: 1, jedinica: "kg" }, { naziv: "cokoladni minjoni", kolicina: 1, jedinica: "kg" }] },
+    PRAVILA
+  );
+  assert.equal(r.fali.length, 1);
+  assert.equal(r.fali[0].polje, "stavke");
+  assert.match(r.fali[0].razlog, /Cela porudžbina ima ukupno 2 kg, a najmanje je 3 kg ukupno/);
+  assert.match(r.fali[0].razlog, /Classic Box[^,]*\(1 kg\), Čokoladni minjoni \(1 kg\)/);
+  assert.equal(r.okvirna_cena, null);
+});
+
+test("minimum: različiti minimumi — svaki proizvod se meri sa zbirom porudžbine", () => {
+  // Ukupno 2,5 kg: dovoljno za Reformu (2 kg), nedovoljno za Classic Box (3 kg).
+  const r = proveriPrikupljeno(
+    { ...puna, stavke: [{ naziv: "Reforma", kolicina: 1, jedinica: "kg" }, { naziv: "Classic Box", kolicina: 1.5, jedinica: "kg" }] },
+    PRAVILA
+  );
+  assert.equal(r.fali.length, 1);
+  assert.match(r.fali[0].razlog, /ukupno 2,5 kg, a najmanje je 3 kg ukupno[^.]*zbog: Classic Box/);
+  assert.doesNotMatch(r.fali[0].razlog, /Reforma/);
+});
+
+test("minimum: dok neki proizvod nije razjašnjen, o težini se još ne sudi", () => {
+  // „pistać malina“ postoji u dve kategorije: prvo se pita koja, pa se tek onda gleda zbir.
+  const r = proveriPrikupljeno(
+    { ...puna, stavke: [{ naziv: "Classic Box", kolicina: 1, jedinica: "kg" }, { naziv: "pistac malina", kolicina: 1, jedinica: "kg" }] },
+    PRAVILA
+  );
+  assert.equal(r.fali.length, 1);
+  assert.match(r.fali[0].razlog, /nije jasno koji je proizvod/);
+  // Isto kad proizvod još nema količinu.
+  const bezKolicine = proveriPrikupljeno(
+    { ...puna, stavke: [{ naziv: "Classic Box", kolicina: 1, jedinica: "kg" }, { naziv: "Reforma", kolicina: 0, jedinica: "kg" }] },
+    PRAVILA
+  );
+  assert.deepEqual(bezKolicine.fali.map((f) => f.razlog), ["Nedostaje količina za „Reforma“."]);
+});
+
+test("minimum: zbir decimalnih količina se ne kvari zaokruživanjem", () => {
+  const stavke = [0.7, 0.6, 0.7].map((kolicina, i) => ({ naziv: ["Reforma", "Rafaelo", "Matilda torta"][i], kolicina, jedinica: "kg" as const }));
+  assert.deepEqual(proveriPrikupljeno({ ...puna, stavke }, PRAVILA).fali, []);
+});
+
 test("proveriPrikupljeno: proizvod kog nema i nejasan proizvod", () => {
   const nema = proveriPrikupljeno({ ...puna, stavke: [{ naziv: "torta od maka", kolicina: 2, jedinica: "kg" }] }, PRAVILA);
   assert.match(nema.fali[0].razlog, /nije u katalogu/);
@@ -369,6 +445,17 @@ test("komad: cena je po komadu, minimum u komadima, jedinica iz kataloga", () =>
   assert.equal(r.upozorenja.length, 0);
   const malo = proveriPrikupljeno({ ...puna, stavke: [{ naziv: "popsi", kolicina: 2, jedinica: "kom" }] }, SA_KOMADIMA);
   assert.match(malo.fali.map((f) => f.razlog).join(" "), /najmanja porudžbina je 4 kom, a traženo je 2 kom/);
+});
+
+test("minimum: komad i kutija ostaju po proizvodu i ne ulaze u kilograme", () => {
+  // 2 popsa uz tortu: minimum od 4 komada i dalje važi.
+  const malo = proveriPrikupljeno({ ...puna, stavke: [{ naziv: "popsi", kolicina: 2, jedinica: "kom" }, { naziv: "Reforma", kolicina: 2, jedinica: "kg" }] }, SA_KOMADIMA);
+  assert.equal(malo.fali.length, 1);
+  assert.match(malo.fali[0].razlog, /najmanja porudžbina je 4 kom, a traženo je 2 kom/);
+  // 20 popsa ne nadoknađuje kilograme: 1 kg Reforme je i dalje ispod 2 kg ukupno.
+  const kg = proveriPrikupljeno({ ...puna, stavke: [{ naziv: "popsi", kolicina: 20, jedinica: "kom" }, { naziv: "Reforma", kolicina: 1, jedinica: "kg" }] }, SA_KOMADIMA);
+  assert.equal(kg.fali.length, 1);
+  assert.match(kg.fali[0].razlog, /ukupno 1 kg, a najmanje je 2 kg ukupno/);
 });
 
 test("komad: u nacrtu ide kao „naziv × N“ sa ukupnom cenom, bez težine", () => {

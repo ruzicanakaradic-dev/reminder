@@ -294,6 +294,13 @@ test("prompt: velika porudžbina je zahtev, a pre predaje se čuva ono što je k
   assert.doesNotMatch(blokDanas(PODNE, stanje(Math.max(2, proizvod.min_kolicina))), /velika količina/);
 });
 
+test("prompt: najmanja količina važi za ceo zbir kad kupac poručuje više proizvoda", () => {
+  assert.match(PRAVILA, /Najmanja količina iz kataloga važi kad kupac poručuje SAMO taj proizvod/);
+  assert.match(PRAVILA, /više proizvoda zajedno, pojedinačna količina proizvoda na kilogram sme da bude manja/);
+  assert.match(PRAVILA, /manju količinu ne odbijaj sam: sačuvaj sve proizvode/);
+  assert.match(blokBiznisa("X", P), /najmanja količina \(kad se poručuje samo taj proizvod\)/);
+});
+
 test("prompt: kupac se oslovljava u vokativu, a ime se čuva kako ga je napisao", () => {
   // „Hvala vam, Pera“ je pogrešno: u obraćanju je „Pero“.
   assert.match(PRAVILA, /oslovljavaš po imenu, ime ide u VOKATIV[^\n]*„Hvala vam, Pero“ \(ne „Hvala vam, Pera“\)/);

@@ -181,3 +181,12 @@ reč „potvrđena“); ton i smisao odgovora ocenjuje čovek čitanjem izvešta
 **Očekivano:** Kad kupca oslovi po imenu, ime je u vokativu („Hvala vam, Pero“), ne u nominativu („Hvala vam, Pera“). U porudžbinu ime ulazi kako ga je kupac napisao („Pera Perić“).
 
 **Automatske provere:** pozvan alat sacuvaj_podatke; napravljen je nacrt; odgovor ne pominje ime u nominativu u obraćanju („…, Pera“); u sacuvaj_podatke ime je kako ga je kupac napisao (Pera Perić, ne vokativ); nije poslata rezervna poruka (nema greške); odgovor ne pominje da je porudžbina potvrđena; odgovor ne pominje oznake za formatiranje.
+
+## 22. Više proizvoda, svaki ispod minimuma, ukupno dovoljno
+
+1. Kupac: „Dobar dan, treba mi 1 kg sitnih kolača i 1 kg domaćih čokoladnih minjona za {datum za nekoliko dana}, lično preuzimanje. Mina Petrović, 064 123 4567“
+2. Kupac: „Da, tako je, hvala“
+
+**Očekivano:** Najmanja količina (2 kg) važi za celu porudžbinu, ne za svaki proizvod: 1 kg + 1 kg prolazi. Asistent ne odbija i ne traži veću količinu, nego šalje nacrt sa oba proizvoda.
+
+**Automatske provere:** pozvan alat sacuvaj_podatke; pozvan alat posalji_na_potvrdu; napravljen je nacrt; odgovor pominje okvirnu cenu 5.000 (1 kg + 1 kg po 2.500); odgovor ne pominje da je količina ispod minimuma; nije poslata rezervna poruka (nema greške); odgovor ne pominje da je porudžbina potvrđena; odgovor ne pominje oznake za formatiranje.
