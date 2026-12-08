@@ -57,7 +57,10 @@ const ROK_MS = 20_000; // Meta traži odgovor u roku od 30 s
 const MAX_TOKENA = 4000; // razmišljanje modela + odgovor (odgovor je par rečenica)
 const PORUKA_U_ISTORIJI = 30;
 const MAX_DUZINA_ODGOVORA = 2000;
-export const DEBOUNCE_MS = 4000; // kupac često pošalje tri poruke zaredom
+// Kupac često pošalje dve-tri poruke zaredom, pa se pre odgovora kratko čeka.
+// Čekanje je čisto kašnjenje za kupca: 2,5 s (ranije 4 s). Ako nova poruka stigne
+// posle toga, ovaj poziv odgovara na prvu, a nova dobija svoj odgovor.
+export const DEBOUNCE_MS = 2500;
 const CEKANJE_BRAVE_MS = 30_000;
 
 // Šta se desilo u jednom pozivu alata (za test chat i eval izveštaj; ne čuva se u bazi).
@@ -143,7 +146,7 @@ async function petlja(
   sistem: Anthropic.TextBlockParam[],
   poruke: Anthropic.MessageParam[],
   k: KontekstAlata,
-  racun: { potrosnja: Potrosnja; usd: number },
+  racun: { potrosnja: Potrosnja; usd: number; poziva: number },
   koraci: Korak[],
   signal: AbortSignal
 ): Promise<IshodPetlje> {
@@ -164,6 +167,7 @@ async function petlja(
       },
       { signal }
     );
+    racun.poziva += 1;
     const potrosnja = potrosnjaIzUsage(odgovor.usage);
     racun.potrosnja = saberiPotrosnju(racun.potrosnja, potrosnja);
     racun.usd += trosakPoziva(model, potrosnja);
@@ -214,6 +218,7 @@ const PORUKE_CUTANJA: Partial<Record<RazlogCutanja, string>> = {
 };
 
 export async function obradiRazgovor(userId: string, razgovorId: string, opcije: OpcijeObrade = {}): Promise<IshodObrade> {
+  const pocetak = Date.now();
   // 1) Debounce: sačekaj da kupac završi sa kucanjem.
   if (opcije.porukaId) {
     await pauza(opcije.debounceMs ?? DEBOUNCE_MS);
@@ -233,13 +238,14 @@ export async function obradiRazgovor(userId: string, razgovorId: string, opcije:
     if (opcije.porukaId && (await poslednjaPorukaKupca(userId, razgovorId)) !== opcije.porukaId) {
       return { status: "preskoceno", razlog: "novija_poruka" };
     }
-    return await obradiZakljucan(userId, razgovorId, opcije);
+    return await obradiZakljucan(userId, razgovorId, opcije, Date.now() - pocetak);
   } finally {
     await otkljucajRazgovor(userId, razgovorId, kljuc).catch(() => console.error("[asistent] brava nije otključana"));
   }
 }
 
-async function obradiZakljucan(userId: string, razgovorId: string, opcije: OpcijeObrade): Promise<IshodObrade> {
+// `cekanjeMs`: koliko je prošlo pre brave (debounce + čekanje na bravu) — samo za log trajanja.
+async function obradiZakljucan(userId: string, razgovorId: string, opcije: OpcijeObrade, cekanjeMs: number): Promise<IshodObrade> {
   const sada = new Date();
   const [razgovor, sacuvana, biznis] = await Promise.all([
     razgovorKorisnice(userId, razgovorId),
@@ -324,7 +330,9 @@ async function obradiZakljucan(userId: string, razgovorId: string, opcije: Opcij
   });
 
   // 5) Model + alati, sa ukupnim rokom.
-  const racun = { potrosnja: { ...BEZ_POTROSNJE }, usd: 0 };
+  const racun = { potrosnja: { ...BEZ_POTROSNJE }, usd: 0, poziva: 0 };
+  const pripremaMs = Date.now() - sada.getTime();
+  const modelOd = Date.now();
   const koraci: Korak[] = [];
   const prekid = new AbortController();
   const sat = setTimeout(() => prekid.abort(), ROK_MS);
@@ -336,7 +344,13 @@ async function obradiZakljucan(userId: string, razgovorId: string, opcije: Opcij
       slikeZaModel.size > 0 ? () => petlja(sistem, porukeZaModel(istorija) ?? [], k, racun, koraci, prekid.signal) : null,
       () => koraci.length === 0
     );
+    const modelMs = Date.now() - modelOd;
+    const slanjeOd = Date.now();
     const poslato = await opcije.posalji?.(razgovor, tekst);
+    // Gde odlazi vreme do odgovora (bez sadržaja): po ovome se podešava brzina.
+    console.info(
+      `[asistent] trajanje: čekanje ${cekanjeMs} ms, priprema ${pripremaMs} ms, model ${modelMs} ms (${racun.poziva} poziva, ${koraci.length} alata), slanje ${Date.now() - slanjeOd} ms`
+    );
     const poruka = await upisiPoruku(userId, razgovorId, {
       smer: "bot",
       tekst,

@@ -8,6 +8,7 @@ import {
   danasBeograd,
   danUNedelji,
   datumZaKupca,
+  dobaDana,
   dodajDane,
   jeDatum,
   nacrtIzPrikupljenog,
@@ -349,4 +350,16 @@ test("komad: katalog sa forme i iz baze čuva jedinicu „kom“; nepoznata jedi
   assert.equal(ocistiKatalog([{ ...red, jedinica: "kom" }])[0].jedinica, "kom");
   assert.equal(ocistiKatalog([{ ...red, jedinica: "box" }])[0].jedinica, "box");
   assert.equal(ocistiKatalog([{ ...red, jedinica: "tona" }])[0].jedinica, "kg");
+});
+
+test("dobaDana: jutro do 10 h, dan do 18 h, posle toga veče", () => {
+  assert.equal(dobaDana("05:00"), "jutro");
+  assert.equal(dobaDana("09:59"), "jutro");
+  assert.equal(dobaDana("10:00"), "dan");
+  assert.equal(dobaDana("11:00"), "dan");
+  assert.equal(dobaDana("17:59"), "dan");
+  assert.equal(dobaDana("18:00"), "vece");
+  assert.equal(dobaDana("23:30"), "vece");
+  assert.equal(dobaDana("04:59"), "vece");
+  assert.equal(dobaDana(""), "dan"); // neispravan unos: neutralno
 });

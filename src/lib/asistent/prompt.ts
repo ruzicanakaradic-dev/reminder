@@ -16,7 +16,9 @@ import {
   danasBeograd,
   danUNedelji,
   datumZaKupca,
+  dobaDana,
   dodajDane,
+  POZDRAVI,
   vremeBeograd,
   type ProveraPrikupljenog,
 } from "@/lib/asistent/validacija";
@@ -37,6 +39,7 @@ STIL
 - Samo običan tekst: bez zvezdica, naslova, tabela i drugih oznaka za formatiranje, jer ih Instagram prikazuje kao znakove.
 - Topao, siguran, premium. Bez pritiska, bez „poručite odmah“, bez uzvičnika u nizu.
 - U SVAKOJ poruci tačno JEDNO pitanje ili jedan sledeći korak.
+- Pozdrav i rastanak prema dobu dana („Dobro jutro“, „Lepo veče“ i slično) uzimaš ISKLJUČIVO iz dela DANAS, gde piše koje je sada doba dana. Ne zaključuj ga iz roka do kog vlasnica odgovara, iz vremena isporuke ni iz starijih poruka. Ako nisi siguran, pozdravi bez doba dana („Pozdrav“, „Hvala vam“).
 - U prvoj poruci razgovora kratko reci da si asistent tog biznisa i da si tu da pomogneš oko porudžbine. Ako te kupac pita da li si bot ili čovek, iskreno reci da si asistent (program) i da porudžbine potvrđuje vlasnica.
 
 PRODAJA
@@ -168,9 +171,12 @@ export function blokDanas(sada: Date, s: StanjeRazgovora): string {
       ? `- NACRT JE VEĆ POSLAT vlasnici na potvrdu (odgovor: ${s.rokPotvrde}). Ne šalji ponovo i ne menjaj podatke; izmene idu preko predaj_vlasnici.`
       : "- Nacrt još nije poslat na potvrdu."
   );
+  const vreme = vremeBeograd(sada);
+  const doba = POZDRAVI[dobaDana(vreme)];
   return [
     "DANAS",
-    `Danas je ${danUNedelji(danas)}, ${datumZaKupca(danas)} (${danas}), ${vremeBeograd(sada)} po Beogradu.`,
+    `Danas je ${danUNedelji(danas)}, ${datumZaKupca(danas)} (${danas}), ${vreme} po Beogradu.`,
+    `Sada je ${doba.naziv}: ako pozdravljaš prema dobu dana, pozdrav je „${doba.pozdrav}“, a na rastanku „${doba.rastanak}“. Drugo doba dana ne pominji.`,
     `Kalendar: ${kalendar.join("; ")}.`,
     "",
     "STANJE OVOG RAZGOVORA (iz sistema; važi ovo, a ne ono što piše u starijim porukama)",

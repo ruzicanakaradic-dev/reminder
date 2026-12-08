@@ -259,3 +259,17 @@ test("prompt: keš ide na pravila i biznis; datum i stanje su poslednji i bez ke
   assert.doesNotMatch(danas, /Niš/);
   assert.match(blokDanas(PODNE, { provera, nacrtPoslat: true, rokPotvrde: "sutra ujutru", imaSliku: false }), /NACRT JE VEĆ POSLAT[^\n]*sutra ujutru/);
 });
+
+test("prompt: doba dana je u delu DANAS, sa gotovim pozdravom (11 h nije veče)", () => {
+  const provera = proveriPrikupljeno({ stavke: [] }, { katalog: P.katalog, gradovi_dostave: [], min_dana_unapred: 2, kapacitet_dnevno: 0, danas: "2026-12-08", zauzeto: {}, besplatna_dostava_od: 0 });
+  // Rok „danas do 20h“ je ranije navodio model da u 11 h poželi „lepo veče“.
+  const stanje = { provera, nacrtPoslat: true, rokPotvrde: "danas do 20h", imaSliku: false };
+  const u11 = blokDanas(new Date("2026-12-08T10:00:00Z"), stanje); // 11:00 u Beogradu
+  assert.match(u11, /11:00 po Beogradu/);
+  assert.match(u11, /Sada je dan[^\n]*„Dobar dan“[^\n]*„Prijatan dan“/);
+  assert.doesNotMatch(u11, /veče/i);
+  assert.match(blokDanas(new Date("2026-12-08T07:30:00Z"), stanje), /Sada je jutro[^\n]*„Dobro jutro“/); // 08:30
+  assert.match(blokDanas(new Date("2026-12-08T18:30:00Z"), stanje), /Sada je veče[^\n]*„Dobro veče“[^\n]*„Prijatno veče“/); // 19:30
+  assert.match(blokDanas(new Date("2026-07-01T16:30:00Z"), stanje), /Sada je veče/); // leti UTC+2: 18:30
+  assert.match(PRAVILA, /Pozdrav i rastanak prema dobu dana[^\n]*ISKLJUČIVO iz dela DANAS/);
+});

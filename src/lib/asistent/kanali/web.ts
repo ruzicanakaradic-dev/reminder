@@ -19,7 +19,7 @@ import { obradiRazgovor, type IshodObrade, type OpcijeObrade } from "@/lib/asist
 
 export const TEST_SPOLJNI_ID = "test"; // jedan test razgovor po korisnici
 export const MAX_DUZINA_PORUKE = 2000;
-export const TEST_DEBOUNCE_MS = 1500; // kraće nego na Instagramu (4 s), da proba ne bude spora
+export const TEST_DEBOUNCE_MS = 1500; // kraće nego na Instagramu (2,5 s), da proba ne bude spora
 // Test chat ne otprema prave slike; ovo je zamena za „kupac je poslao sliku“.
 export const TEST_SLIKA = "test://slika";
 const PORUKA_NA_EKRANU = 100;
