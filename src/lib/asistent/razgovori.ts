@@ -154,7 +154,7 @@ export async function odgovoriKupcu(razgovorId: string, tekstUnos: unknown): Pro
 
 // ── Veza sa Instagramom (tab Podešavanja) ──────────────────────────
 
-const NEPOVEZAN: IgStanje = { povezan: false, ig_username: null, token_istice: null, webhook_aktivan: false, podesen: false };
+const NEPOVEZAN: IgStanje = { povezan: false, ig_username: null, token_istice: null, webhook_aktivan: false, podesen: false, istekao: false };
 
 // Status veze prijavljene korisnice. Ekran dobija samo ovo — nikad token.
 export async function stanjeIgVeze(): Promise<IgStanje> {

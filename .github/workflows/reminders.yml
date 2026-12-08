@@ -17,3 +17,12 @@ jobs:
         run: |
           curl -fsS -X GET "https://reminder-neon-one.vercel.app/api/cron/reminders" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
+
+      # Asistent za poruke: obnova Instagram tokena, follow-up, podsetnik i istek nacrta,
+      # brisanje starih poruka. Ne obara posao ako ne uspe (podsetnici iznad su već poslati).
+      - name: Pozovi /api/cron/asistent
+        if: always()
+        continue-on-error: true
+        run: |
+          curl -fsS -X GET "https://reminder-neon-one.vercel.app/api/cron/asistent" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"

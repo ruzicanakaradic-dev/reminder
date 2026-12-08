@@ -437,6 +437,7 @@ export type IgVeza = {
   ig_username: string | null;
   token: string;
   token_istice: string | null;
+  webhook_aktivan: boolean;
 };
 
 function igVezaIzZapisa(r: Rec): IgVeza {
@@ -447,6 +448,7 @@ function igVezaIzZapisa(r: Rec): IgVeza {
     ig_username: s(r.ig_username),
     token: String(r.access_token ?? ""),
     token_istice: s(r.token_istice),
+    webhook_aktivan: r.webhook_aktivan === true,
   };
 }
 

@@ -16,6 +16,7 @@ import {
   prozorOtvoren,
   tokenIzOdgovora,
 } from "@/lib/asistent/kanali/instagram-pravila";
+import { stanjeTokena } from "@/lib/asistent/odrzavanje-pravila";
 
 // Instagram kanal — mrežni deo (docs/asistent-spec.md §5).
 // „Instagram API with Instagram Login“: host graph.instagram.com, dozvole
@@ -265,11 +266,12 @@ export async function prekiniVezu(userId: string): Promise<void> {
   await obrisiIgVezu(userId);
 }
 
-export type IgStanje = IgVezaStatus & { podesen: boolean };
+export type IgStanje = IgVezaStatus & { podesen: boolean; istekao: boolean };
 
 // Ono što ekran sme da vidi o vezi (nikad token).
 export async function igStanje(userId: string): Promise<IgStanje> {
-  return { ...(await igVezaStatus(userId)), podesen: igPodesen() };
+  const veza = await igVezaStatus(userId);
+  return { ...veza, podesen: igPodesen(), istekao: veza.povezan && stanjeTokena(veza.token_istice) === "istekao" };
 }
 
 // ── Slanje ─────────────────────────────────────────────────────────

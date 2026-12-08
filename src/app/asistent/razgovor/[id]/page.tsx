@@ -1,0 +1,40 @@
+import { notFound } from "next/navigation";
+import { pocketbaseConfigured } from "@/lib/pb/server";
+import { ucitajRazgovor } from "@/lib/asistent/razgovori";
+import { preKoliko } from "@/lib/asistent/nacrt-pravila";
+import { SetupNotice } from "@/components/SetupNotice";
+import { RazgovorEkran } from "@/components/asistent/RazgovorEkran";
+import { nazivKupca } from "@/components/asistent/RazgovorKartica";
+
+export const dynamic = "force-dynamic";
+
+// Prepiska jednog razgovora sa Instagrama. Čita se sa tokenom prijavljene
+// korisnice, pa tuđ razgovor ovde ne postoji (404).
+export default async function RazgovorPage({ params }: { params: Promise<{ id: string }> }) {
+  if (!pocketbaseConfigured()) return <SetupNotice />;
+  const { id } = await params;
+  const detalj = await ucitajRazgovor(id);
+  if (!detalj) notFound();
+  const { razgovor, poruke, prozorOtvoren, nacrtId } = detalj;
+
+  return (
+    <RazgovorEkran
+      id={razgovor.id}
+      kupac={nazivKupca(razgovor)}
+      username={razgovor.kupac_username}
+      rezim={razgovor.rezim}
+      privremeno={razgovor.rezim === "ruzica" && razgovor.rezim_do != null}
+      prozorOtvoren={prozorOtvoren}
+      kupacPisao={razgovor.poslednja_kupac ? preKoliko(razgovor.poslednja_kupac) : null}
+      nacrtId={nacrtId}
+      poruke={poruke.map((m) => ({
+        id: m.id,
+        smer: m.smer,
+        tekst: m.tekst,
+        slike: m.prilozi,
+        greska: m.greska != null,
+        vreme: preKoliko(m.created_at),
+      }))}
+    />
+  );
+}
