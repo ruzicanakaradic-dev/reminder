@@ -349,7 +349,9 @@ function istaRec(a: string, b: string): boolean {
   if (kraca < 3) return false;
   let zajednicko = 0;
   while (zajednicko < kraca && a[zajednicko] === b[zajednicko]) zajednicko++;
-  if (zajednicko >= 5 || (kraca >= 4 && zajednicko >= kraca - 1)) return true;
+  // Kratka reč sme da se razlikuje samo u nastavku (reforma/reformu), ne da bude
+  // početak duže, druge reči: „mini“ nije „minjoni“ (minjoni su davali „Mini torta“).
+  if (zajednicko >= 5 || (kraca >= 4 && zajednicko >= kraca - 1 && Math.abs(a.length - b.length) <= 2)) return true;
   if (/\d/.test(a) || /\d/.test(b)) return false; // „6“ i „12“ nisu greška u kucanju
   return razdaljina(a, b) <= (kraca <= 6 ? 1 : 2);
 }

@@ -38,6 +38,10 @@ import sys
 # Premium monoporcije su u tabeli na kutiju (ista cena za 6 i 12 komada).
 # Odluka od 8. dec 2026: monoporcije idu na KOMAD — `dopuna_kataloga_ruzica.py`
 # ova dva reda isključuje i dodaje „Raw monoporcija“ po komadu.
+#
+# Tri reda „Sitni kolači“ su pakovanja istog miksa (isti proizvod, ista cena).
+# `dopuna_kataloga_ruzica.py` ih isključuje i dodaje jedan „Miks sitnih kolača“,
+# da „sitni kolači“ bude jednoznačan proizvod za asistenta.
 KATALOG = [
     # kategorija,            naziv,                                  cena, min, jedinica
     ("Klasične torte",       "Reforma",                              2500, 2, "kg"),

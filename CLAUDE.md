@@ -179,6 +179,8 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   Dopuna iz stvarnih porudžbina i prepiske (proizvodi kojih nema u cenovniku, mesta dostave Novi Sad–Beograd,
   pravila o miksu, količini i dostavi; monoporcije na komad): `pocketbase/dopuna_kataloga_ruzica.py`
   (bez `--primeni` samo pregled; dodaje samo ono čega nema, cene i minimume postojećih redova ne dira).
+  Sitni kolači su JEDAN proizvod, „Miks sitnih kolača“; redovi pakovanja iz cenovnika (Classic Box, Celebration Box,
+  Party Pack) su isključeni, jer bi „sitni kolači“ inače bili nejasan proizvod i asistent bi pitao kupca koji.
 - **Jedinice u katalogu:** `kg`, `box` (kutija) i `kom` (komad); `cena_po_kg` je cena jedne jedinice. Oznake su u
   `OZNAKA_JEDINICE`/`NAZIV_JEDINICE` (`tipovi.ts`). Kutija i komad u nacrt ulaze kao „naziv × N“ sa ukupnom cenom.
 - **Van kataloga:** za ODREĐEN proizvod kog nema u katalogu ni u dodatnim pravilima model ne nudi drugi, nego predaje
