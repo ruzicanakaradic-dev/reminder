@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { AlertTriangle, ArrowLeft, Hand, Loader2, Pause, RotateCcw, Send } from "lucide-react";
-import { odgovoriKupcuAction, rezimRazgovoraPoIdAction } from "@/app/asistent/actions";
+import { AlertTriangle, ArrowLeft, ClipboardList, Hand, Loader2, Pause, RotateCcw, Send } from "lucide-react";
+import { napraviNacrtIzRazgovoraAction, odgovoriKupcuAction, rezimRazgovoraPoIdAction } from "@/app/asistent/actions";
 import { razumljivaPoruka } from "@/lib/greske";
 import { PriloziPoruke } from "@/components/asistent/PriloziPoruke";
 import type { Prilog, RezimRazgovora, SmerPoruke } from "@/lib/asistent/tipovi";
@@ -26,6 +27,7 @@ export function RazgovorEkran({
   prozorOtvoren,
   kupacPisao,
   nacrtId,
+  prikupljeno,
   poruke: pocetne,
 }: {
   id: string;
@@ -36,13 +38,16 @@ export function RazgovorEkran({
   prozorOtvoren: boolean;
   kupacPisao: string | null; // „pre 2 h“
   nacrtId: string | null;
+  prikupljeno: string; // šta je asistent prikupio („Reforma 2 kg · 12.12.2026.“); "" = ništa
   poruke: PorukaURazgovoru[];
 }) {
+  const router = useRouter();
   const [rezim, setRezim] = useState(pocetniRezim);
   const [doKrajaDana, setDoKrajaDana] = useState(privremeno);
   const [poruke, setPoruke] = useState(pocetne);
   const [tekst, setTekst] = useState("");
   const [greska, setGreska] = useState<string | null>(null);
+  const [greskaNacrta, setGreskaNacrta] = useState<string | null>(null);
   const [radi, start] = useTransition();
   const dno = useRef<HTMLDivElement>(null);
 
@@ -60,6 +65,21 @@ export function RazgovorEkran({
         setDoKrajaDana(false);
       } catch (e) {
         setGreska(razumljivaPoruka(e));
+      }
+    });
+  }
+
+  // Asistent nije poslao nacrt (predao je razgovor, stao na pola…): nacrt se
+  // pravi od prikupljenog, a potvrđuje na ekranu nacrta, kao i svaki drugi.
+  function napraviNacrt() {
+    setGreskaNacrta(null);
+    start(async () => {
+      try {
+        const res = await napraviNacrtIzRazgovoraAction(id);
+        if (!res.ok) return setGreskaNacrta(res.greska);
+        router.push(`/asistent/nacrt/${res.data}`);
+      } catch (e) {
+        setGreskaNacrta(razumljivaPoruka(e));
       }
     });
   }
@@ -134,6 +154,24 @@ export function RazgovorEkran({
           )}
         </div>
       </div>
+
+      {!nacrtId && prikupljeno && (
+        <div className="card p-4 space-y-2">
+          <div className="text-sm font-bold text-ink">Nacrt porudžbine još nije napravljen</div>
+          <p className="text-sm text-muted break-words">
+            Iz razgovora je prikupljeno: <span className="text-ink">{prikupljeno}</span>. Napravi nacrt, dopuni šta fali i potvrdi porudžbinu.
+          </p>
+          <button type="button" onClick={napraviNacrt} disabled={radi} className="btn btn-primary text-sm">
+            {radi ? <Loader2 size={16} className="animate-spin" /> : <ClipboardList size={16} />} Napravi nacrt
+          </button>
+          {greskaNacrta && (
+            <div role="alert" className="text-sm flex items-start gap-2" style={{ color: "var(--brand)" }}>
+              <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+              <span>{greskaNacrta}</span>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="card p-4">
         {poruke.length === 0 ? (

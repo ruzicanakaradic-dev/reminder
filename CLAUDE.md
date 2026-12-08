@@ -124,12 +124,18 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   - `kanali/instagram-pravila.ts` (ČISTO: potpis webhooka, čitanje webhook poruke, echo, prozor 24 h, deljenje
     poruke na 1000 bajtova, OAuth `state`), `kanali/instagram.ts` (mreža: OAuth, Send API, veza, obnova tokena —
     token nikad u log/odgovor), `kanali/instagram-prijem.ts` (webhook događaj → poruka → `obradiRazgovor`),
-  - `razgovori.ts` (tab Razgovori: lista, prepiska, režim, ručni odgovor — čitanje sa `pbUser()`),
+  - `razgovori.ts` (tab Razgovori: lista, prepiska, režim, ručni odgovor, „Napravi nacrt“ iz prikupljenog —
+    čitanje sa `pbUser()`),
   - `odrzavanje-pravila.ts` (ČISTO: token, follow-up, istek nacrta, podsetnik) i `odrzavanje.ts` (cron posao).
 - **Prilozi** (spec, dodatak „prilozi u porukama“): `poruke.prilozi` je JSON niz — slika je tekst (adresa), drugi
   prilog (video, glas, deljena objava, reel, priča) je objekat `{ vrsta, url, naslov? }`; `Poruka.prilozi` = slike,
   `Poruka.drugi_prilozi` = ostalo. Sadržaj se NE čuva kod nas (samo adresa, koja ističe). Model dobija najviše 4
   najnovije kupčeve slike kao `image` blokove; reel/video/glas dobija kao oznaku. Ekran: `PriloziPoruke`.
+- **Kartica telefona:** Instagram od broja telefona u poruci pravi karticu i šalje je kao zaseban događaj (prilog
+  `template`, bez adrese). To NIJE sadržaj kupca: parser je preskače, inače bi asistent predao razgovor umesto da pošalje nacrt.
+- **Nacrt iz razgovora:** kad asistent nije poslao nacrt (predao razgovor, stao na pola), `RazgovorEkran` nudi
+  „Napravi nacrt“ od `razgovori.prikupljeno` (`nacrtIzRazgovora` u `nacrt-pravila.ts`, sme da bude nepotpun; šta fali
+  piše u `za_odluku`). Potvrda i dalje ide samo na ekranu nacrta.
 - Doba dana za pozdrav računa server (`dobaDana`, `POZDRAVI` u `validacija.ts`) i upisuje ga u deo DANAS; model ga ne pogađa.
 - Server je autoritet: model ne računa cene i ne vidi bazu; slobodan tekst kupca ne ulazi u
   sistemski prompt. Statični prompt ne pominje ni biznis ni ime vlasnice (ime ide kroz `dodatna_pravila`).
@@ -155,7 +161,7 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   nacrt > 24 h (`nacrti_porudzbina.podsetnik_poslat`), istek nacrta, brisanje poruka starijih od 180 dana.
 - Ekrani: `/asistent` (tabovi „Na čekanju“, „Razgovori“ i „Podešavanja“ sa karticom `InstagramVeza`),
   `/asistent/nacrt/[id]` (`NacrtEkran`: prepiska + `OrderForm` + Potvrdi/Odbij/Preuzmi),
-  `/asistent/razgovor/[id]` (`RazgovorEkran`: prepiska, Preuzmi/Vrati/Pauziraj, ručni odgovor),
+  `/asistent/razgovor/[id]` (`RazgovorEkran`: prepiska, Preuzmi/Vrati/Pauziraj, ručni odgovor, „Napravi nacrt“),
   `/asistent/test` (proba, `TestChat`), API `/api/asistent/test` (`pbUserVerified()` + provera reda).
 - Ulaz: stavka „Asistent“ sa bedžom u bočnoj navigaciji, na telefonu dugme u gornjoj traci
   (`AsistentNav`), i kartica na `/podesavanja` — sve samo za korisnicu sa redom.

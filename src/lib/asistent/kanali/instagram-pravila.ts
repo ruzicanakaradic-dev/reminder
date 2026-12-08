@@ -46,6 +46,9 @@ export function istiTekst(a: string | null | undefined, b: string | null | undef
 //                  is_echo?, is_deleted?, is_unsupported?, is_self?, referral? } }] }] }
 // Vrste priloga (type): image, video, audio, file, share, ig_post, reel, ig_reel,
 // story_mention…; nestajuća poruka stiže kao "ephemeral", bez adrese.
+// "template" je kartica koju pravi SAM Instagram, ne kupac: npr. od broja telefona
+// u poruci napravi karticu kontakta i pošalje je kao zaseban događaj, bez teksta i
+// bez adrese (viđeno na produkciji 8. dec 2026; Metina dokumentacija to ne opisuje).
 // Za poruku kupca: sender = kupac (IGSID), recipient = nalog biznisa.
 // Za echo (poruka poslata SA naloga biznisa): sender = nalog biznisa, recipient = kupac.
 
@@ -80,6 +83,8 @@ const idPoruke = (v: unknown): string => {
   const t = typeof v === "string" ? v.trim() : "";
   return t.length <= MAX_MID ? t : "";
 };
+// Kartica koju Instagram sam dodaje uz poruku (vidi opis oblika gore).
+const VRSTA_KARTICE = "template";
 // Naziv vrste priloga za log: samo mala slova i donja crta, da u log ne uđe ništa drugo.
 const vrstaZaLog = (v: unknown): string => (typeof v === "string" && /^[a-z_]{1,30}$/i.test(v) ? v.toLowerCase() : "nepoznato");
 
@@ -122,7 +127,9 @@ export function parsirajWebhook(telo: unknown): WebhookDogadjaj[] {
         if (vrstePriloga.length < MAX_PRILOGA * 2) vrstePriloga.push(tip);
         const url = payload?.url;
         if (!jeHttps(url)) {
-          neotvorivo = true; // npr. nestajuća slika ("ephemeral") ili vrsta bez adrese
+          // Kartica bez adrese nije sadržaj kupca: da se računa kao „neotvoriv
+          // sadržaj“, asistent bi predao razgovor baš kad kupac pošalje telefon.
+          if (tip !== VRSTA_KARTICE) neotvorivo = true; // npr. nestajuća slika ("ephemeral") ili vrsta bez adrese
         } else if (tip === "image") {
           if (slike.length < MAX_SLIKA && !slike.includes(url)) slike.push(url);
         } else {

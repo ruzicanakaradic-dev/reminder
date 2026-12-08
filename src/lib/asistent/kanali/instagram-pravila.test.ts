@@ -202,6 +202,22 @@ test("webhook: odgovor na priču nosi priču, nestajuća poruka ostaje samo ozna
   assert.equal(logPriloga(nestajuca), "prilozi: ephemeral");
 });
 
+test("webhook: Instagramova kartica (template) nije sadržaj kupca", () => {
+  // Kupac pošalje broj telefona, a Instagram uz to pošalje karticu kontakta kao
+  // zaseban događaj bez teksta i adrese: taj događaj se preskače, da poslednja
+  // poruka kupca ostane ona sa imenom i telefonom.
+  assert.deepEqual(parsirajWebhook(webhook({ attachments: [{ type: "template", payload: {} }] })), []);
+  assert.deepEqual(parsirajWebhook(webhook({ attachments: [{ type: "template" }] }, { echo: true })), []);
+  // kartica uz tekst: tekst ostaje, oznake „ne može da se otvori“ nema
+  const [saTekstom] = parsirajWebhook(webhook({ text: "Ana, 064 123 45 67", attachments: [{ type: "template", payload: { generic: {} } }] }));
+  assert.equal(saTekstom.neotvorivo, false);
+  assert.equal(tekstPorukeKupca(saTekstom), "Ana, 064 123 45 67");
+  assert.equal(logPriloga(saTekstom), "prilozi: template");
+  // drugi prilog bez adrese u istoj poruci i dalje nosi oznaku
+  const [mesano] = parsirajWebhook(webhook({ attachments: [{ type: "template" }, { type: "ephemeral" }] }));
+  assert.equal(mesano.neotvorivo, true);
+});
+
 test("echo: ručna poruka vlasnice sa prilogom ne dobija kupčevu oznaku", () => {
   const [slika] = parsirajWebhook(webhook({ attachments: [{ type: "image", payload: { url: "https://cdn.example/a.jpg" } }] }, { echo: true }));
   assert.equal(slika.vrsta, "echo");
