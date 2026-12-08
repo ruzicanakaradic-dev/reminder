@@ -241,6 +241,14 @@ h1, h2, h3, h4, h5, .display {
 input.input[type="date"], input.input[type="time"] {
   -webkit-appearance: none; appearance: none; min-width: 0;
 }
+/* Tamna tema: ugrađena ikonica kalendara/sata u polju je crna i ne vidi se na
+   tamnoj pozadini. `color-scheme: dark` je pregledaču znak da je nacrta svetlu
+   (i da iskačući kalendar bude taman). Samo na ovim poljima — na celoj strani
+   bi promenilo i ostale ugrađene kontrole. */
+.dark input[type="date"], .dark input[type="time"],
+.dark input[type="month"], .dark input[type="datetime-local"] {
+  color-scheme: dark;
+}
 
 /* PRAVILO: input sa ikonicom — ikonica uvek ispred/iza teksta, nikad preko.
    Dodaj klasu na <input>, a ikonicu apsolutno pozicioniraj u .input-wrap */
