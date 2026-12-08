@@ -92,6 +92,7 @@ export function AppChrome({ children }: { children: React.ReactNode }) {
     pathname.startsWith("/prijava") ||
     pathname === "/registracija" ||
     pathname === "/nalog-neaktivan" ||
+    pathname === "/privatnost" ||
     pathname.startsWith("/admin");
   if (samostalna) return <>{children}</>;
 
