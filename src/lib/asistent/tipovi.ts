@@ -105,6 +105,10 @@ export type PrikupljenaPolja = {
   napomena?: string;
   alergije?: string;
   prilozi?: string[]; // URL-ovi slika koje je kupac poslao
+  // Proizvodi koje je kupac tražio, a server ih nije jednoznačno našao u katalogu
+  // (nema ih, ili odgovara više proizvoda). Ne ulaze u cenu ni u nacrt koji šalje
+  // asistent; čuvaju se da vlasnica vidi šta je traženo kad nacrt pravi sama.
+  nepoznate_stavke?: PrikupljenaStavka[];
 };
 
 export const PRAZNA_PRIKUPLJENA_POLJA: PrikupljenaPolja = { stavke: [] };

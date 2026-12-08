@@ -210,7 +210,13 @@ const cist = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 // Ima li u razgovoru ičeg od čega može da se napravi nacrt.
 export function imaPrikupljenog(p: PrikupljenaPolja | null | undefined): boolean {
   if (!p) return false;
-  return (p.stavke ?? []).length > 0 || Boolean(cist(p.datum_isporuke) || cist(p.ime) || cist(p.telefon));
+  return sveStavke(p).length > 0 || Boolean(cist(p.datum_isporuke) || cist(p.ime) || cist(p.telefon));
+}
+
+// Proizvodi iz kataloga, pa oni koje server nije prepoznao (vidi `nepoznate_stavke`).
+function sveStavke(p: PrikupljenaPolja): PrikupljenaStavka[] {
+  const nepoznate = Array.isArray(p.nepoznate_stavke) ? p.nepoznate_stavke.filter((s) => s && cist(s.naziv)) : [];
+  return [...(p.stavke ?? []), ...nepoznate];
 }
 
 const kolicina = (s: PrikupljenaStavka): string => (s.kolicina > 0 ? ` ${String(s.kolicina).replace(".", ",")} ${OZNAKA_JEDINICE[s.jedinica] ?? ""}`.trimEnd() : "");
@@ -220,7 +226,7 @@ export function sazetakPrikupljenog(p: PrikupljenaPolja | null | undefined): str
   if (!p) return "";
   const datum = cist(p.datum_isporuke);
   return [
-    (p.stavke ?? []).map((s) => `${s.naziv}${kolicina(s)}`).join(", "),
+    sveStavke(p).map((s) => `${s.naziv}${kolicina(s)}`).join(", "),
     datum && jeDatum(datum) ? datumZaKupca(datum) : "",
     p.nacin === "preuzimanje" ? "lično preuzimanje" : p.nacin === "dostava" ? ["dostava", cist(p.grad)].filter(Boolean).join(" ") : "",
     cist(p.ime),
@@ -235,17 +241,20 @@ export function sazetakPrikupljenog(p: PrikupljenaPolja | null | undefined): str
 export function nacrtIzRazgovora(prikupljeno: PrikupljenaPolja, pravila: PravilaPorudzbine): { podaci: NacrtPodaci; okvirna_cena: number | null } | null {
   if (!imaPrikupljenog(prikupljeno)) return null;
   const provera = proveriPrikupljeno(prikupljeno, pravila);
-  const stavke: PrikupljenaStavka[] = (prikupljeno.stavke ?? []).map((s) => {
+  let bezCene = false;
+  const stavke: PrikupljenaStavka[] = sveStavke(prikupljeno).map((s) => {
     const nadjeno = nadjiProizvod(pravila.katalog, s.naziv, s.kategorija);
     const k = nadjeno.vrsta === "nadjen" ? nadjeno.stavka : null;
     const kol = Number.isFinite(s.kolicina) && s.kolicina > 0 ? s.kolicina : 0;
+    if (!k) bezCene = true;
     return k ? { naziv: k.naziv, kategorija: k.kategorija, kolicina: kol, jedinica: k.jedinica } : { ...s, kolicina: kol };
   });
   // Neispravan datum ne ide u formu (polje za datum ga ne bi ni prikazalo), a
   // prošao ni u nacrt: nacrt sa prošlim datumom cron odmah označi kao istekao.
   const datum = cist(prikupljeno.datum_isporuke);
   const polja: PrikupljenaPolja = { ...provera.prikupljeno, stavke, datum_isporuke: jeDatum(datum) && datum >= pravila.danas ? datum : undefined };
-  const fali = [...new Set(provera.fali.map((f) => NAZIV_POLJA[f.polje] ?? f.polje))];
+  // Proizvod koji nije iz kataloga nema cenu: i to je za proveru, makar asistent ništa drugo nije zamerio.
+  const fali = [...new Set([...(bezCene ? ["stavke"] : []), ...provera.fali.map((f) => f.polje)].map((polje) => NAZIV_POLJA[polje] ?? polje))];
   const zaOdluku = [
     ...provera.za_odluku,
     fali.length

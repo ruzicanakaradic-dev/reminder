@@ -172,7 +172,7 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   (podrazumevano `claude-haiku-5-5`), opciono `ASISTENT_EFFORT`, opciono `ASISTENT_SLIKE=0` (model ne dobija slike). Instagram: `META_IG_APP_ID`,
   `META_IG_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `ASISTENT_PUBLIC_URL` (redirect URI i webhook URL;
   povezivanje radi samo na tom domenu), opciono `META_APP_SECRET` (druga tajna za potpis webhooka).
-- `npm test` — unit testovi (`node --test`, fajlovi `*.test.ts`). `npm run asistent:eval` — 18 scenarija
+- `npm test` — unit testovi (`node --test`, fajlovi `*.test.ts`). `npm run asistent:eval` — 20 scenarija
   kroz pravi model (troši kredit; traži `ASISTENT_EVAL_EMAIL`), piše `docs/asistent-eval-izvestaj.md`;
   `-- --spisak` samo osvežava `docs/asistent-scenariji.md`.
 - Ružicin katalog i pravila: `pocketbase/seed_asistent_ruzica.py` (`--pregled` = bez pisanja).
@@ -184,7 +184,10 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
 - **Van kataloga:** za ODREĐEN proizvod kog nema u katalogu ni u dodatnim pravilima model ne nudi drugi, nego predaje
   razgovor vlasnici. Šta ulazi u neki proizvod (npr. vrste u miksu) piše se u „dodatna pravila“.
   Zvanične cene su u Google tabeli koju čita javna porudžbenica (`rdk-porudzbenica`), ne u `rdk_proizvodi.xlsx`.
-- **Zahtev za vlasnicu:** datum pre redovnog roka (`min_dana_unapred`) i mesto dostave van spiska se NE
-  odbijaju: nacrt ide vlasnici sa `podaci.za_odluku` (šta odstupa), a model kupcu ništa ne obećava.
+- **Zahtev za vlasnicu:** datum pre redovnog roka (`min_dana_unapred`), mesto dostave van spiska i velika porudžbina
+  (ukupno preko `PRAG_VELIKE_PORUDZBINE_KG` = 5 kg) se NE odbijaju i NE predaju: nacrt ide vlasnici sa
+  `podaci.za_odluku` (šta odstupa), a model kupcu ništa ne obećava. Odmah se predaju venčanje, krštenje i firma.
+- **Pre predaje** model čuva ono što je kupac rekao (`sacuvaj_podatke`, pa `predaj_vlasnici`). Proizvod koji server ne
+  prepozna u katalogu ostaje u `prikupljeno.nepoznate_stavke` (samo za vlasnicu i ručni nacrt; ne ulazi u cenu).
   Tvrdo se odbija: neispravan/prošao datum, pun dan, dostava kad je spisak mesta prazan. Ekran nacrta
   prikazuje `za_odluku` na vrhu i iznad dugmeta Potvrdi; u porudžbinu ne ulazi.

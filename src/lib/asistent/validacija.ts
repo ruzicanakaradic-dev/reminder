@@ -546,7 +546,8 @@ export function nadjiGrad(gradovi: string[], grad: string): string | null {
 // ── Prikupljeni podaci ─────────────────────────────────────────────
 
 const MAX_STAVKI_PORUDZBINE = 20;
-// Preko ove količine porudžbinu preuzima vlasnica (pravilo iz prompta, §4).
+// Preko ove količine porudžbina je „velika“: ne odbija se i ne predaje se odmah,
+// nego ide vlasnici kao zahtev uz nacrt (količinu, cenu i rok potvrđuje ona).
 export const PRAG_VELIKE_PORUDZBINE_KG = 5;
 
 function kolicina(v: unknown): number | null {
@@ -592,6 +593,8 @@ export function spojiPrikupljeno(staro: PrikupljenaPolja, novo: DeloviPrikupljen
         return { naziv, kolicina: kolicina(r.kolicina) ?? 0, jedinica: jedinica(r.jedinica), ...(kategorija ? { kategorija } : {}) };
       })
       .filter((s): s is PrikupljenaStavka => s != null);
+    // Nov spisak proizvoda zamenjuje stari u celini, pa i ono što ranije nije prepoznato.
+    delete p.nepoznate_stavke;
   }
 
   for (const [polje, max] of TEKST_POLJA) {
@@ -624,6 +627,7 @@ export type ProveraPrikupljenog = {
   // zahtev uz nacrt (kraći rok, mesto dostave van spiska). Rečenice za vlasnicu.
   za_odluku: string[];
   kratak_rok: boolean;
+  velika_porudzbina: boolean; // ukupno preko PRAG_VELIKE_PORUDZBINE_KG: zahtev, odlučuje vlasnica
   grad_na_spisku: boolean | null; // null = nije dostava ili grad još nije unet
   okvirna_cena: number | null; // zbir proizvoda u RSD, bez dostave
   besplatna_dostava: boolean;
@@ -651,15 +655,18 @@ export function proveriPrikupljeno(ulaz: PrikupljenaPolja, pravila: PravilaPorud
   // Proizvodi: moraju postojati u katalogu, količina bar minimalna.
   let zbir = 0;
   let ukupnoKg = 0;
+  const nepoznate: PrikupljenaStavka[] = [];
   for (const s of ulaz.stavke ?? []) {
     const nadjeno = nadjiProizvod(pravila.katalog, s.naziv, s.kategorija);
     if (nadjeno.vrsta === "nema") {
       fali.push({ polje: "stavke", razlog: `„${s.naziv}“ nije u katalogu. Ponudi nešto iz kataloga ili predaj razgovor vlasnici.` });
+      nepoznate.push(s);
       continue;
     }
     if (nadjeno.vrsta === "nejasno") {
       const opcije = nadjeno.predlozi.map((k) => `${k.naziv} (${k.kategorija})`).join("; ");
       fali.push({ polje: "stavke", razlog: `„${s.naziv}“ nije jasno koji je proizvod. Pitaj kupca: ${opcije}.` });
+      nepoznate.push(s);
       continue;
     }
     const k = nadjeno.stavka;
@@ -677,6 +684,9 @@ export function proveriPrikupljeno(ulaz: PrikupljenaPolja, pravila: PravilaPorud
     if (k.jedinica === "kg") ukupnoKg += s.kolicina;
   }
   if ((ulaz.stavke ?? []).length === 0) fali.push({ polje: "stavke", razlog: "Nije izabran nijedan proizvod." });
+  // Neprepoznato se pamti odvojeno (ne u `stavke`): model ga i dalje dobija samo kroz „fali“.
+  // Kad se već sačuvano stanje proverava ponovo, ostaje ono što je ranije zapamćeno.
+  if (nepoznate.length) p.nepoznate_stavke = nepoznate;
 
   // Datum
   let datum: ProveraDatuma | null = null;
@@ -738,8 +748,14 @@ export function proveriPrikupljeno(ulaz: PrikupljenaPolja, pravila: PravilaPorud
     else fali.push({ polje: "telefon", razlog: `Broj telefona „${ulaz.telefon}“ ne izgleda ispravno. Zamoli kupca da ga ponovi.` });
   }
 
-  if (ukupnoKg > PRAG_VELIKE_PORUDZBINE_KG) {
-    upozorenja.push(`Ukupno je više od ${PRAG_VELIKE_PORUDZBINE_KG} kg: ovakve porudžbine preuzima vlasnica (predaj razgovor).`);
+  const velika_porudzbina = ukupnoKg > PRAG_VELIKE_PORUDZBINE_KG;
+  if (velika_porudzbina) {
+    upozorenja.push(
+      `Ukupno je više od ${PRAG_VELIKE_PORUDZBINE_KG} kg: ovako velika porudžbina ide kao ZAHTEV, a količinu, cenu i rok potvrđuje vlasnica. Razgovor NE predaješ: prikupi sve podatke kao i inače i pošalji nacrt. Kupcu to reci jasno, cenu navedi samo kao okvirnu i ništa ne obećavaj.`
+    );
+    za_odluku.push(
+      `Velika porudžbina: ukupno ${String(ukupnoKg).replace(".", ",")} kg (preko ${PRAG_VELIKE_PORUDZBINE_KG} kg). Količinu, cenu i rok potvrđuješ ti.`
+    );
   }
   if (ulaz.alergije) upozorenja.push("Kupac je pomenuo alergije: o alergijama odgovara samo vlasnica (predaj razgovor).");
   if (datum?.ok && datum.razlog === "gusto") upozorenja.push("Za taj dan ima još malo mesta.");
@@ -751,6 +767,7 @@ export function proveriPrikupljeno(ulaz: PrikupljenaPolja, pravila: PravilaPorud
   return {
     prikupljeno: p, fali, upozorenja, za_odluku, okvirna_cena, besplatna_dostava, datum,
     kratak_rok: datum?.ok === true && datum.razlog === "kratak_rok",
+    velika_porudzbina,
     grad_na_spisku,
   };
 }

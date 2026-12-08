@@ -273,3 +273,23 @@ test("prompt: doba dana je u delu DANAS, sa gotovim pozdravom (11 h nije veče)"
   assert.match(blokDanas(new Date("2026-07-01T16:30:00Z"), stanje), /Sada je veče/); // leti UTC+2: 18:30
   assert.match(PRAVILA, /Pozdrav i rastanak prema dobu dana[^\n]*ISKLJUČIVO iz dela DANAS/);
 });
+
+test("prompt: velika porudžbina je zahtev, a pre predaje se čuva ono što je kupac rekao", () => {
+  // Preko 5 kg se više ne predaje odmah (kupac je ostajao bez nacrta i bez odgovora).
+  const predaja = PRAVILA.slice(PRAVILA.indexOf("PREDAJ VLASNICI (alat predaj_vlasnici) kad:"), PRAVILA.indexOf("ALATI"));
+  assert.doesNotMatch(predaja, /5 kg/);
+  assert.match(predaja, /venčanje, krštenje ili porudžbina za firmu;/);
+  assert.match(predaja, /Pre predaje[^\n]*sacuvaj_podatke[^\n]*prvo sacuvaj_podatke, pa predaj_vlasnici/);
+  assert.match(PRAVILA, /Velika količina[^\n]*ZAHTEV, ne razlog za predaju/);
+  const pravila = { katalog: P.katalog, gradovi_dostave: [], min_dana_unapred: 2, kapacitet_dnevno: 0, danas: "2026-12-08", zauzeto: {}, besplatna_dostava_od: 0 };
+  const proizvod = P.katalog.find((k) => k.aktivan && k.jedinica === "kg");
+  assert.ok(proizvod);
+  const stanje = (kg: number) => ({
+    provera: proveriPrikupljeno({ stavke: [{ naziv: proizvod.naziv, kategorija: proizvod.kategorija, kolicina: kg, jedinica: "kg" as const }] }, pravila),
+    nacrtPoslat: false,
+    rokPotvrde: "danas do 20h",
+    imaSliku: false,
+  });
+  assert.match(blokDanas(PODNE, stanje(10)), /Proizvodi:[^\n]*velika količina: zahtev[^\n]*razgovor ne predaješ/);
+  assert.doesNotMatch(blokDanas(PODNE, stanje(Math.max(2, proizvod.min_kolicina))), /velika količina/);
+});
