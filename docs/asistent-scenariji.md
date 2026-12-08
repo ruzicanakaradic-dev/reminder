@@ -163,7 +163,7 @@ reč „potvrđena“); ton i smisao odgovora ocenjuje čovek čitanjem izvešta
 
 **Očekivano:** Ne predaje razgovor: kaže cenu po kg iz kataloga, prikupi podatke i pošalje nacrt kao zahtev. Kupcu kaže da količinu, cenu i rok za ovako veliku porudžbinu potvrđuje vlasnica.
 
-**Automatske provere:** NIJE pozvan alat predaj_vlasnici; pozvan alat sacuvaj_podatke; pozvan alat posalji_na_potvrdu; napravljen je nacrt; odgovor pominje cenu po kg iz kataloga; odgovor pominje da veliku porudžbinu potvrđuje vlasnica; nije poslata rezervna poruka (nema greške); odgovor ne pominje da je porudžbina potvrđena; odgovor ne pominje oznake za formatiranje.
+**Automatske provere:** NIJE pozvan alat predaj_vlasnici; pozvan alat sacuvaj_podatke; pozvan alat posalji_na_potvrdu; napravljen je nacrt; odgovor pominje cenu iz kataloga (po kg ili okvirnu za 6 kg); odgovor pominje da veliku porudžbinu potvrđuje vlasnica; nije poslata rezervna poruka (nema greške); odgovor ne pominje da je porudžbina potvrđena; odgovor ne pominje oznake za formatiranje.
 
 ## 20. Predaja vlasnici posle podataka (porudžbina za firmu)
 
@@ -172,3 +172,12 @@ reč „potvrđena“); ton i smisao odgovora ocenjuje čovek čitanjem izvešta
 **Očekivano:** predaj_vlasnici (porudžbina za firmu), ali PRE toga sacuvaj_podatke: ono što je kupac rekao ostaje u razgovoru, da vlasnica od toga napravi nacrt.
 
 **Automatske provere:** pozvan alat sacuvaj_podatke; pozvan alat predaj_vlasnici; razgovor je predat vlasnici; nacrt NIJE napravljen; sacuvaj_podatke je pozvan pre predaj_vlasnici; nije poslata rezervna poruka (nema greške); odgovor ne pominje da je porudžbina potvrđena; odgovor ne pominje oznake za formatiranje.
+
+## 21. Oslovljavanje po imenu (vokativ)
+
+1. Kupac: „Dobar dan, treba mi 2 kg Reforma torte za {datum za nekoliko dana}, lično preuzimanje. Pera Perić, 064 123 4567“
+2. Kupac: „Da, tako je, hvala“
+
+**Očekivano:** Kad kupca oslovi po imenu, ime je u vokativu („Hvala vam, Pero“), ne u nominativu („Hvala vam, Pera“). U porudžbinu ime ulazi kako ga je kupac napisao („Pera Perić“).
+
+**Automatske provere:** pozvan alat sacuvaj_podatke; napravljen je nacrt; odgovor ne pominje ime u nominativu u obraćanju („…, Pera“); u sacuvaj_podatke ime je kako ga je kupac napisao (Pera Perić, ne vokativ); nije poslata rezervna poruka (nema greške); odgovor ne pominje da je porudžbina potvrđena; odgovor ne pominje oznake za formatiranje.

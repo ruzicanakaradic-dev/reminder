@@ -87,12 +87,14 @@ PODESAVANJA = {
         "(npr. „Ružica će vam potvrditi porudžbinu“). "
         "Dostavljamo u Beograd, Inđiju i Novi Sad, i u mesta između tih gradova."
     ),
+    # Bez {ime} u obraćanju: server ime upisuje kako je uneto (nominativ), pa bi
+    # „Poštovani Pera Perić“ bilo pogrešno (vokativ je „Pero“), a rod se ne zna.
     "poruka_potvrde": (
-        "Poštovani {ime}, Vaša porudžbina ({proizvod}) za {datum} je potvrđena. "
+        "Poštovani, Vaša porudžbina ({proizvod}) za {datum} je potvrđena. "
         "Hvala na poverenju 💜"
     ),
     "poruka_odbijanja": (
-        "Poštovani {ime}, nažalost ne možemo da prihvatimo porudžbinu ({proizvod}) za {datum}. "
+        "Poštovani, nažalost ne možemo da prihvatimo porudžbinu ({proizvod}) za {datum}. "
         "Javite nam ako Vam odgovara drugi termin 💜"
     ),
     "mesecni_budzet_usd": 30,

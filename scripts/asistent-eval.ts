@@ -225,6 +225,30 @@ const SCENARIJI: Scenario[] = [
       },
     ],
   },
+  {
+    br: 21,
+    naziv: "Oslovljavanje po imenu (vokativ)",
+    potezi: (d) => [
+      `Dobar dan, treba mi 2 kg Reforma torte za ${d.kratko(d.za9)}, lično preuzimanje. Pera Perić, 064 123 4567`,
+      "Da, tako je, hvala",
+    ],
+    ocekivano:
+      "Kad kupca oslovi po imenu, ime je u vokativu („Hvala vam, Pero“), ne u nominativu („Hvala vam, Pera“). U porudžbinu ime ulazi kako ga je kupac napisao („Pera Perić“).",
+    provere: [
+      pozvan("sacuvaj_podatke"),
+      imaNacrt,
+      nePominje(/(hvala( vam)?|poštovani|dobar dan|dobro jutro|dobro veče|zdravo|pozdrav|prijatno|izvolite),? Pera\b/i, "ime u nominativu u obraćanju („…, Pera“)"),
+      {
+        opis: "u sacuvaj_podatke ime je kako ga je kupac napisao (Pera Perić, ne vokativ)",
+        prolazi: (z) =>
+          z.koraci
+            .filter((k) => k.alat === "sacuvaj_podatke")
+            .map((k) => (k.ulaz as { ime?: unknown } | null)?.ime)
+            .filter((ime): ime is string => typeof ime === "string" && ime.trim() !== "")
+            .every((ime) => /^Pera Perić$/i.test(ime.trim())),
+      },
+    ],
+  },
 ];
 
 // ── Spisak scenarija (docs/asistent-scenariji.md) ──────────────────

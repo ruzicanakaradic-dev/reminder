@@ -136,6 +136,8 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
 - **Nacrt iz razgovora:** kad asistent nije poslao nacrt (predao razgovor, stao na pola), `RazgovorEkran` nudi
   „Napravi nacrt“ od `razgovori.prikupljeno` (`nacrtIzRazgovora` u `nacrt-pravila.ts`, sme da bude nepotpun; šta fali
   piše u `za_odluku`). Potvrda i dalje ide samo na ekranu nacrta.
+- **Ime kupca:** model oslovljava u vokativu („Hvala vam, Pero“), a u `sacuvaj_podatke` ime ostaje kako ga je kupac napisao.
+  Server imena ne menja po padežima, pa podrazumevani šabloni poruka počinju sa „Poštovani, …“ (bez `{ime}` u obraćanju).
 - Doba dana za pozdrav računa server (`dobaDana`, `POZDRAVI` u `validacija.ts`) i upisuje ga u deo DANAS; model ga ne pogađa.
 - Server je autoritet: model ne računa cene i ne vidi bazu; slobodan tekst kupca ne ulazi u
   sistemski prompt. Statični prompt ne pominje ni biznis ni ime vlasnice (ime ide kroz `dodatna_pravila`).
@@ -172,7 +174,7 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   (podrazumevano `claude-haiku-5-5`), opciono `ASISTENT_EFFORT`, opciono `ASISTENT_SLIKE=0` (model ne dobija slike). Instagram: `META_IG_APP_ID`,
   `META_IG_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `ASISTENT_PUBLIC_URL` (redirect URI i webhook URL;
   povezivanje radi samo na tom domenu), opciono `META_APP_SECRET` (druga tajna za potpis webhooka).
-- `npm test` — unit testovi (`node --test`, fajlovi `*.test.ts`). `npm run asistent:eval` — 20 scenarija
+- `npm test` — unit testovi (`node --test`, fajlovi `*.test.ts`). `npm run asistent:eval` — 21 scenario
   kroz pravi model (troši kredit; traži `ASISTENT_EVAL_EMAIL`), piše `docs/asistent-eval-izvestaj.md`;
   `-- --spisak` samo osvežava `docs/asistent-scenariji.md`.
 - Ružicin katalog i pravila: `pocketbase/seed_asistent_ruzica.py` (`--pregled` = bez pisanja).

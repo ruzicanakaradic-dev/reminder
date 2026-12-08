@@ -154,11 +154,20 @@ test("forma porudžbine → OrderInput (isto čitanje za porudžbinu i za potvrd
 
 test("šablon poruke: popunjava podatke i ne ostavlja rupe", () => {
   const s = DEFAULT_ASISTENT_PODESAVANJA.poruka_potvrde;
+  // Podrazumevani šablon ne oslovljava po imenu: server ime ne menja po padežima,
+  // pa bi „Poštovani Pera Perić“ bilo pogrešno (vokativ je „Pero“).
+  assert.equal(s.includes("{ime}"), false);
+  assert.equal(DEFAULT_ASISTENT_PODESAVANJA.poruka_odbijanja.includes("{ime}"), false);
   assert.equal(
-    popuniSablon(s, { ime: "Ana", datum: "2026-12-12", proizvod: "Reforma" }),
-    "Poštovani Ana, Vaša porudžbina (Reforma) za 12.12.2026. je potvrđena. Hvala na poverenju 💜"
+    popuniSablon(s, { ime: "Pera Perić", datum: "2026-12-12", proizvod: "Reforma" }),
+    "Poštovani, Vaša porudžbina (Reforma) za 12.12.2026. je potvrđena. Hvala na poverenju 💜"
   );
-  const bezImena = popuniSablon(s, { ime: "", datum: "2026-12-12", proizvod: "" });
+  // {ime} i dalje radi za onoga ko ga upiše u svoj šablon (ime ostaje kako je uneto).
+  assert.equal(
+    popuniSablon("Porudžbina na ime {ime} ({proizvod}) za {datum} je potvrđena.", { ime: "Pera Perić", datum: "2026-12-12", proizvod: "Reforma" }),
+    "Porudžbina na ime Pera Perić (Reforma) za 12.12.2026. je potvrđena."
+  );
+  const bezImena = popuniSablon("Poštovani {ime}, Vaša porudžbina ({proizvod}) za {datum} je potvrđena.", { ime: "", datum: "2026-12-12", proizvod: "" });
   assert.equal(bezImena.startsWith("Poštovani, Vaša porudžbina za 12.12.2026."), true);
   assert.equal(bezImena.includes("()"), false);
   assert.equal(popuniSablon("{ime}, hvala!", { ime: "Ana" }), "Ana, hvala!");
