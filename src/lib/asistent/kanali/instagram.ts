@@ -12,9 +12,12 @@ import {
 import {
   DOZVOLA_PORUKE,
   istekTokena,
+  KOD_NEISPRAVAN_PARAMETAR,
+  opisZaLog,
   podeliPoruku,
   prozorOtvoren,
   tokenIzOdgovora,
+  WEBHOOK_POLJA_REDOM,
 } from "@/lib/asistent/kanali/instagram-pravila";
 import { stanjeTokena } from "@/lib/asistent/odrzavanje-pravila";
 
@@ -39,10 +42,9 @@ const GRAPH_BEZ_VERZIJE = "https://graph.instagram.com"; // access_token i refre
 const AUTHORIZE_URL = "https://www.instagram.com/oauth/authorize";
 const TOKEN_URL = "https://api.instagram.com/oauth/access_token";
 export const IG_DOZVOLE = "instagram_business_basic,instagram_business_manage_messages";
-// Polja webhooka na koja se nalog pretplaćuje. `message_echoes` je u tabeli
-// polja naveden posebno. PROVERITI NA STVARNOM WEBHOOKU: da li echo stiže pod
-// `message_echoes` ili pod `messages` sa is_echo = true (kod čita oba isto).
-const WEBHOOK_POLJA = "messages,message_echoes";
+// Polja webhooka na koja se nalog pretplaćuje: WEBHOOK_POLJA_REDOM (instagram-pravila.ts).
+// PROVERITI NA STVARNOM WEBHOOKU: da li echo stiže pod `messages` sa is_echo = true
+// kad `message_echoes` nije dostupan (kod čita oba isto).
 const ROK_ZAHTEVA_MS = 10_000;
 
 export const PUTANJA_CALLBACK = "/api/asistent/instagram/callback";
@@ -117,8 +119,8 @@ async function procitaj(sta: string, zahtev: Promise<Response>): Promise<Record<
   if (!res.ok || !telo) {
     const g = (telo?.error && typeof telo.error === "object" ? telo.error : telo) as Record<string, unknown> | null;
     const kod = typeof g?.code === "number" ? g.code : res.status;
-    const opis = [g?.type, g?.error_type, g?.message, g?.error_message].find((x) => typeof x === "string") as string | undefined;
-    throw new IgGreska(sta, kod, (opis ?? "").slice(0, 200));
+    // vrsta + poruka API-ja (bez dugih nizova): sama vrsta („IGApiException“) ne kaže šta ne valja
+    throw new IgGreska(sta, kod, opisZaLog([g?.type ?? g?.error_type, g?.message ?? g?.error_message]));
   }
   return telo;
 }
@@ -198,21 +200,28 @@ async function mojNalog(token: string): Promise<{ igUserId: string; username: st
 
 // Uključuje slanje webhook događaja za ovaj nalog (polja moraju biti izabrana i u Meta panelu).
 async function pretplatiWebhook(igUserId: string, token: string): Promise<boolean> {
-  try {
-    const telo = await procitaj(
-      "Pretplata na webhook nije uspela",
-      fetch(`${GRAPH}/${encodeURIComponent(igUserId)}/subscribed_apps?${new URLSearchParams({ subscribed_fields: WEBHOOK_POLJA }).toString()}`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        signal: rok(),
-        cache: "no-store",
-      })
-    );
-    return telo.success === true;
-  } catch (e) {
-    console.error(`[asistent/instagram] ${e instanceof IgGreska ? e.message : "pretplata na webhook nije uspela"}`);
-    return false;
+  for (const [i, polja] of WEBHOOK_POLJA_REDOM.entries()) {
+    try {
+      const telo = await procitaj(
+        "Pretplata na webhook nije uspela",
+        fetch(`${GRAPH}/${encodeURIComponent(igUserId)}/subscribed_apps?${new URLSearchParams({ subscribed_fields: polja }).toString()}`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          signal: rok(),
+          cache: "no-store",
+        })
+      );
+      if (telo.success !== true) return false;
+      if (i > 0) console.warn(`[asistent/instagram] pretplata na webhook radi samo sa poljima: ${polja}`);
+      return true;
+    } catch (e) {
+      console.error(`[asistent/instagram] ${e instanceof IgGreska ? e.message : "pretplata na webhook nije uspela"} (polja: ${polja})`);
+      // samo „neispravan parametar“ znači da vredi probati sa manje polja
+      const imaJos = i < WEBHOOK_POLJA_REDOM.length - 1;
+      if (!(e instanceof IgGreska && e.kod === KOD_NEISPRAVAN_PARAMETAR && imaJos)) return false;
+    }
   }
+  return false;
 }
 
 // Ime i korisničko ime kupca (User Profile API). Radi tek pošto je kupac
