@@ -7,6 +7,7 @@ import { izmeniRazgovor, porukaIzZapisa, razgovorIzZapisa, upisiPoruku, type Rec
 import { igStanje, posaljiKupcu, type IgStanje } from "@/lib/asistent/kanali/instagram";
 import { prozorOtvoren, rezimPosleRucnePoruke } from "@/lib/asistent/kanali/instagram-pravila";
 import { MAX_PORUKA_KUPCU } from "@/lib/asistent/nacrt-pravila";
+import { opisPriloga } from "@/lib/asistent/prilozi";
 
 // Tab „Razgovori“ (docs/asistent-spec.md §6, F4): razgovori sa kupcima na
 // Instagramu, prepiska, Preuzmi / Vrati asistentu i ručni odgovor.
@@ -22,7 +23,7 @@ const PORUKA_U_PREPISCI = 80;
 
 export type RazgovorUListi = {
   razgovor: Razgovor;
-  poslednja: Pick<Poruka, "smer" | "tekst" | "created_at"> & { slika: boolean } | null;
+  poslednja: (Pick<Poruka, "smer" | "tekst" | "created_at"> & { prilozi: string }) | null; // prilozi: kratak opis („📷 slika, 🎞️ reel“) ili ""
   prozorOtvoren: boolean;
   nacrtId: string | null; // nacrt ovog razgovora koji čeka potvrdu
 };
@@ -56,7 +57,7 @@ export async function listaRazgovora(): Promise<RazgovorUListi[]> {
     const p = poslednje.get(razgovor.id);
     return {
       razgovor,
-      poslednja: p ? { smer: p.smer, tekst: p.tekst, created_at: p.created_at, slika: p.prilozi.length > 0 } : null,
+      poslednja: p ? { smer: p.smer, tekst: p.tekst, created_at: p.created_at, prilozi: opisPriloga(p.prilozi.length, p.drugi_prilozi) } : null,
       prozorOtvoren: prozorOtvoren(razgovor.prozor_do, sada),
       nacrtId: nacrtPoRazgovoru.get(razgovor.id) ?? null,
     };

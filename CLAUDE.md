@@ -117,12 +117,18 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   - `nacrt-pravila.ts` (ČISTA pravila ekrana nacrta: šta od forme ulazi u porudžbinu, šabloni poruka,
     razlozi odbijanja, predlog datuma), `nacrti.ts` (lista, potvrda, odbijanje, preuzimanje — sa tokenom
     korisnice, `pbUser()`), `obavestenja.ts` (push vlasnici),
+  - `prilozi.ts` (ČISTO: vrste priloga, čuvanje u `poruke.prilozi`, oznake za model, koje slike smeju da se
+    preuzmu) i `slike.ts` (mreža: preuzimanje kupčevih slika za model — samo Metini domeni, rok, veličina),
   - `kanali/web.ts` (test chat),
   - `kanali/instagram-pravila.ts` (ČISTO: potpis webhooka, čitanje webhook poruke, echo, prozor 24 h, deljenje
     poruke na 1000 bajtova, OAuth `state`), `kanali/instagram.ts` (mreža: OAuth, Send API, veza, obnova tokena —
     token nikad u log/odgovor), `kanali/instagram-prijem.ts` (webhook događaj → poruka → `obradiRazgovor`),
   - `razgovori.ts` (tab Razgovori: lista, prepiska, režim, ručni odgovor — čitanje sa `pbUser()`),
   - `odrzavanje-pravila.ts` (ČISTO: token, follow-up, istek nacrta, podsetnik) i `odrzavanje.ts` (cron posao).
+- **Prilozi** (spec, dodatak „prilozi u porukama“): `poruke.prilozi` je JSON niz — slika je tekst (adresa), drugi
+  prilog (video, glas, deljena objava, reel, priča) je objekat `{ vrsta, url, naslov? }`; `Poruka.prilozi` = slike,
+  `Poruka.drugi_prilozi` = ostalo. Sadržaj se NE čuva kod nas (samo adresa, koja ističe). Model dobija najviše 4
+  najnovije kupčeve slike kao `image` blokove; reel/video/glas dobija kao oznaku. Ekran: `PriloziPoruke`.
 - Server je autoritet: model ne računa cene i ne vidi bazu; slobodan tekst kupca ne ulazi u
   sistemski prompt. Statični prompt ne pominje ni biznis ni ime vlasnice (ime ide kroz `dodatna_pravila`).
 - Brojač troška (`potroseno_usd`, `potroseno_mesec`) piše samo server: PB pravila odbijaju
@@ -155,7 +161,7 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   (sa `za_odluku`) i porudžbine iz nacrta koje su potvrđene a nisu isporučene. `pregledAsistenta()`
   nikad ne baca, pa početna radi i bez asistenta. Test nacrti se vide sa oznakom TEST, ali se ne broje.
 - Env: `ANTHROPIC_API_KEY` (obavezan za model; čita se samo on), `ASISTENT_MODEL`
-  (podrazumevano `claude-haiku-5-5`), opciono `ASISTENT_EFFORT`. Instagram: `META_IG_APP_ID`,
+  (podrazumevano `claude-haiku-5-5`), opciono `ASISTENT_EFFORT`, opciono `ASISTENT_SLIKE=0` (model ne dobija slike). Instagram: `META_IG_APP_ID`,
   `META_IG_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `ASISTENT_PUBLIC_URL` (redirect URI i webhook URL;
   povezivanje radi samo na tom domenu), opciono `META_APP_SECRET` (druga tajna za potpis webhooka).
 - `npm test` — unit testovi (`node --test`, fajlovi `*.test.ts`). `npm run asistent:eval` — 18 scenarija

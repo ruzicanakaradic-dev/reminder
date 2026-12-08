@@ -9,7 +9,8 @@ import { OrderForm } from "@/components/OrderForm";
 import { ASISTENT_PROMENA } from "@/components/asistent/AsistentNav";
 import type { IshodOdbijanja, IshodPotvrde, Isporuka, PorukeOdbijanja } from "@/lib/asistent/nacrti";
 import { RAZLOZI_ODBIJANJA, nacrtKaoPorudzbina, type RazlogOdbijanja } from "@/lib/asistent/nacrt-pravila";
-import type { Kanal, NacrtPodaci, RezimRazgovora, SmerPoruke, StatusNacrta } from "@/lib/asistent/tipovi";
+import { PriloziPoruke } from "@/components/asistent/PriloziPoruke";
+import type { Kanal, NacrtPodaci, Prilog, RezimRazgovora, SmerPoruke, StatusNacrta } from "@/lib/asistent/tipovi";
 import { formatDatum, formatRSD } from "@/lib/format";
 import { razumljivaPoruka, type Rezultat } from "@/lib/greske";
 import type { TransportSettings } from "@/lib/transport";
@@ -34,7 +35,7 @@ export type RazgovorZaEkran = {
   kupac_username: string | null;
 };
 
-export type PorukaZaEkran = { id: string; smer: SmerPoruke; tekst: string; slika: boolean };
+export type PorukaZaEkran = { id: string; smer: SmerPoruke; tekst: string; slike: string[]; prilozi: Prilog[] };
 
 type CustomerLite = { ime: string; telefon: string | null; grad: string | null; adresa: string | null };
 
@@ -191,7 +192,7 @@ export function NacrtEkran({
                         : { background: "var(--accent-100)", color: "var(--ink)", border: "1px solid var(--accent-300)", borderBottomRightRadius: 6 }
                     }
                   >
-                    {m.slika && <div className="text-xs opacity-80 mb-0.5">📷 slika</div>}
+                    <PriloziPoruke slike={m.slike} prilozi={m.prilozi} imaTekst={m.tekst !== ""} />
                     {m.tekst}
                   </div>
                 </div>
@@ -210,7 +211,7 @@ export function NacrtEkran({
               {prilozi.filter(jeVeza).map((u, i) => (
                 <a key={i} href={u} target="_blank" rel="noopener noreferrer">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={u} alt={`Slika ${i + 1} od kupca`} className="h-28 rounded-[10px] border border-[var(--divider)] object-cover" />
+                  <img src={u} alt={`Slika ${i + 1} od kupca`} referrerPolicy="no-referrer" className="h-28 rounded-[10px] border border-[var(--divider)] object-cover" />
                 </a>
               ))}
             </div>

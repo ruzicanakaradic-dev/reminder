@@ -10,6 +10,7 @@ import {
   istiTekst,
   jeNasEcho,
   krajDanaBeograd,
+  logPriloga,
   napraviState,
   parsirajWebhook,
   podeliPoruku,
@@ -20,6 +21,7 @@ import {
   prozorOtvoren,
   rezimPosleRucnePoruke,
   tekstPorukeKupca,
+  tekstRucnePoruke,
   tokenIzOdgovora,
 } from "@/lib/asistent/kanali/instagram-pravila";
 
@@ -99,7 +101,9 @@ test("webhook: tekstualna poruka kupca", () => {
     mid: "mid.1",
     tekst: "Koliko košta torta?",
     slike: [],
-    drugiPrilozi: false,
+    prilozi: [],
+    neotvorivo: false,
+    vrstePriloga: [],
     oglas: false,
     vreme: 1765180800000,
   });
@@ -129,24 +133,88 @@ test("webhook: echo — kupac je primalac", () => {
   assert.equal(d.igNalog, BIZNIS);
 });
 
-test("webhook: slika ide u `slike`, ostali prilozi samo kao oznaka", () => {
+test("webhook: slika ide u `slike`, ostali prilozi sa adresom u `prilozi`", () => {
   const [slika] = parsirajWebhook(
     webhook({ attachments: [{ type: "image", payload: { url: "https://cdn.example/a.jpg" } }, { type: "image", payload: { url: "javascript:alert(1)" } }] })
   );
   assert.deepEqual(slika.slike, ["https://cdn.example/a.jpg"]);
-  assert.equal(slika.drugiPrilozi, true); // druga „slika“ nema ispravan URL
+  assert.equal(slika.neotvorivo, true); // druga „slika“ nema ispravan URL
   assert.equal(slika.tekst, "");
+  assert.deepEqual(slika.vrstePriloga, ["image", "image"]);
 
+  // glasovna poruka se više ne baca: adresa se čuva, pa vlasnica može da je presluša
   const [glas] = parsirajWebhook(webhook({ attachments: [{ type: "audio", payload: { url: "https://cdn.example/a.mp4" } }] }));
   assert.deepEqual(glas.slike, []);
-  assert.equal(glas.drugiPrilozi, true);
-  assert.equal(tekstPorukeKupca(glas), OZNAKA_DRUGOG_PRILOGA);
-  assert.equal(tekstPorukeKupca({ tekst: "Vidi ovo", drugiPrilozi: true }), `Vidi ovo\n${OZNAKA_DRUGOG_PRILOGA}`);
-  assert.equal(tekstPorukeKupca({ tekst: "Zdravo", drugiPrilozi: false }), "Zdravo");
+  assert.deepEqual(glas.prilozi, [{ vrsta: "audio", url: "https://cdn.example/a.mp4" }]);
+  assert.equal(glas.neotvorivo, false);
+  assert.equal(tekstPorukeKupca(glas), "");
+  assert.equal(tekstPorukeKupca({ tekst: "Vidi ovo", neotvorivo: true }), `Vidi ovo\n${OZNAKA_DRUGOG_PRILOGA}`);
+  assert.equal(tekstPorukeKupca({ tekst: "Zdravo", neotvorivo: false }), "Zdravo");
+});
+
+test("webhook: snimak ekrana, deljena objava, reel, video i priča se čuvaju sa vrstom i naslovom", () => {
+  const [d] = parsirajWebhook(
+    webhook({
+      text: "Ima li ova?",
+      attachments: [
+        { type: "image", payload: { url: "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=1&signature=abc" } },
+        { type: "ig_reel", payload: { url: "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=2", title: "Esterhazi  torta\n[novo] u ponudi", reel_video_id: "123" } },
+        { type: "share", payload: { url: "https://scontent.cdninstagram.com/v/objava.jpg" } },
+        { type: "ig_post", payload: { url: "https://scontent.cdninstagram.com/v/objava2.jpg", title: "Reforma", id: "9" } },
+        { type: "video", payload: { url: "https://video.fbcdn.net/v/klip.mp4" } },
+        { type: "story_mention", payload: { url: "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=3" } },
+        { type: "nesto_novo", payload: { url: "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=4" } },
+      ],
+    })
+  );
+  assert.equal(d.tekst, "Ima li ova?");
+  assert.deepEqual(d.slike, ["https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=1&signature=abc"]);
+  assert.deepEqual(d.prilozi, [
+    // naslov je tuđ tekst: jedan red, bez uglastih zagrada
+    { vrsta: "reel", url: "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=2", naslov: "Esterhazi torta novo u ponudi" },
+    { vrsta: "objava", url: "https://scontent.cdninstagram.com/v/objava.jpg" },
+    { vrsta: "objava", url: "https://scontent.cdninstagram.com/v/objava2.jpg", naslov: "Reforma" },
+    { vrsta: "video", url: "https://video.fbcdn.net/v/klip.mp4" },
+    { vrsta: "pominjanje", url: "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=3" },
+    { vrsta: "prilog", url: "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=4" }, // nepoznata vrsta se ne baca
+  ]);
+  assert.equal(d.neotvorivo, false);
+  assert.equal(tekstPorukeKupca(d), "Ima li ova?");
+  // u log idu samo nazivi vrsta, nikad adrese ni tekst
+  assert.equal(logPriloga(d), "prilozi: image, ig_reel, share, ig_post, video, story_mention, nesto_novo");
+  assert.equal(logPriloga(parsirajWebhook(webhook({ text: "samo tekst" }))[0]), null);
+  const [cudno] = parsirajWebhook(webhook({ attachments: [{ type: "https://zlo.example/?t=tajna", payload: {} }] }));
+  assert.equal(logPriloga(cudno), "prilozi: nepoznato");
+});
+
+test("webhook: odgovor na priču nosi priču, nestajuća poruka ostaje samo oznaka", () => {
+  const [prica] = parsirajWebhook(webhook({ text: "Koliko košta ova?", reply_to: { story: { url: "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=7", id: "17" } } }));
+  assert.deepEqual(prica.prilozi, [{ vrsta: "prica", url: "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=7" }]);
+  assert.deepEqual(prica.vrstePriloga, ["reply_to_story"]);
+  // odgovor na običnu poruku (reply_to.mid) nije prilog
+  assert.deepEqual(parsirajWebhook(webhook({ text: "da", reply_to: { mid: "mid.0" } }))[0].prilozi, []);
+
+  const [nestajuca] = parsirajWebhook(webhook({ attachments: [{ type: "ephemeral" }] }));
+  assert.deepEqual(nestajuca.slike, []);
+  assert.deepEqual(nestajuca.prilozi, []);
+  assert.equal(nestajuca.neotvorivo, true);
+  assert.equal(tekstPorukeKupca(nestajuca), OZNAKA_DRUGOG_PRILOGA);
+  assert.equal(logPriloga(nestajuca), "prilozi: ephemeral");
+});
+
+test("echo: ručna poruka vlasnice sa prilogom ne dobija kupčevu oznaku", () => {
+  const [slika] = parsirajWebhook(webhook({ attachments: [{ type: "image", payload: { url: "https://cdn.example/a.jpg" } }] }, { echo: true }));
+  assert.equal(slika.vrsta, "echo");
+  assert.equal(tekstRucnePoruke(slika), "");
+  assert.deepEqual(slika.slike, ["https://cdn.example/a.jpg"]);
+  const [nista] = parsirajWebhook(webhook({ is_unsupported: true }, { echo: true }));
+  assert.equal(tekstRucnePoruke(nista), "[prilog koji se ovde ne može prikazati]");
+  assert.doesNotMatch(tekstRucnePoruke(nista), /Kupac/);
+  assert.equal(tekstRucnePoruke(parsirajWebhook(webhook({ text: "Stižemo" }, { echo: true }))[0]), "Stižemo");
 });
 
 test("webhook: nepodržana poruka se beleži, obrisana i prazna se preskaču", () => {
-  assert.equal(parsirajWebhook(webhook({ is_unsupported: true }))[0].drugiPrilozi, true);
+  assert.equal(parsirajWebhook(webhook({ is_unsupported: true }))[0].neotvorivo, true);
   assert.deepEqual(parsirajWebhook(webhook({ is_deleted: true, text: "x" })), []);
   assert.deepEqual(parsirajWebhook(webhook({})), []);
   assert.deepEqual(parsirajWebhook(webhook({ text: "   " })), []);

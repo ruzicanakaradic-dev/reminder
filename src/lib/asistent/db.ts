@@ -11,6 +11,7 @@ import {
   type NacrtPodaci,
   type Poruka,
   type PrikupljenaPolja,
+  type Prilog,
   type Razgovor,
   type RezimRazgovora,
   type SmerPoruke,
@@ -19,6 +20,7 @@ import {
 import { KorisnickaGreska } from "@/lib/greske";
 import { DEFAULT_SETTINGS } from "@/lib/transport";
 import { podesavanjaIzZapisa, trenutak } from "@/lib/asistent/validacija";
+import { drugiPriloziIzZapisa, priloziZaUpis, slikeIzZapisa } from "@/lib/asistent/prilozi";
 
 // Svi PocketBase upiti asistenta koji rade u POZADINI (webhook, cron, obrada
 // razgovora) — preko superuser klijenta, koji vidi podatke SVIH korisnica.
@@ -50,8 +52,6 @@ export function zaKorisnicu(
 
 const s = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
 const n = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
-const lista = (v: unknown): string[] =>
-  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : [];
 
 function izbor<T extends string>(v: unknown, dozvoljeno: readonly T[], podrazumevano: T): T {
   return dozvoljeno.includes(v as T) ? (v as T) : podrazumevano;
@@ -95,7 +95,8 @@ export function porukaIzZapisa(r: Rec): Poruka {
     razgovor_id: String(r.razgovor ?? ""),
     smer: izbor(r.smer, SMEROVI, "sistem"),
     tekst: String(r.tekst ?? ""),
-    prilozi: lista(r.prilozi),
+    prilozi: slikeIzZapisa(r.prilozi),
+    drugi_prilozi: drugiPriloziIzZapisa(r.prilozi),
     mid: s(r.mid),
     tokeni_ulaz: n(r.tokeni_ulaz),
     tokeni_izlaz: n(r.tokeni_izlaz),
@@ -322,7 +323,8 @@ export async function poslednjaPorukaKupca(userId: string, razgovorId: string): 
 export type NovaPoruka = {
   smer: SmerPoruke;
   tekst: string;
-  prilozi?: string[];
+  prilozi?: string[]; // URL-ovi slika
+  drugi_prilozi?: Prilog[];
   mid?: string;
   tokeni_ulaz?: number;
   tokeni_izlaz?: number;
@@ -339,7 +341,7 @@ export async function upisiPoruku(userId: string, razgovorId: string, p: NovaPor
     razgovor: razgovorId,
     smer: p.smer,
     tekst: p.tekst.slice(0, 10_000),
-    prilozi: p.prilozi ?? [],
+    prilozi: priloziZaUpis(p.prilozi ?? [], p.drugi_prilozi),
     mid: p.mid ?? "",
     tokeni_ulaz: p.tokeni_ulaz ?? 0,
     tokeni_izlaz: p.tokeni_izlaz ?? 0,

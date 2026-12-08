@@ -15,9 +15,11 @@ import { obavesti } from "@/lib/asistent/obavestenja";
 import { posaljiKupcu, profilKupca } from "@/lib/asistent/kanali/instagram";
 import {
   jeNasEcho,
+  logPriloga,
   prozorDo,
   rezimPosleRucnePoruke,
   tekstPorukeKupca,
+  tekstRucnePoruke,
   type NedavnaPoruka,
   type WebhookDogadjaj,
 } from "@/lib/asistent/kanali/instagram-pravila";
@@ -58,7 +60,13 @@ async function primiEcho(userId: string, razgovor: Razgovor, d: WebhookDogadjaj)
     if (jeNasEcho({ mid: d.mid, tekst: d.tekst, vreme: d.vreme }, nedavne(await poslednjePoruke(userId, razgovor.id, PORUKA_ZA_ECHO)))) return;
   }
   // Nije naša poruka: vlasnica je kupcu pisala ručno, iz Instagrama.
-  const upisana = await upisiJednom(userId, razgovor.id, { smer: "ruzica", tekst: tekstPorukeKupca(d) || "[prilog]", mid: d.mid });
+  const upisana = await upisiJednom(userId, razgovor.id, {
+    smer: "ruzica",
+    tekst: tekstRucnePoruke(d),
+    prilozi: d.slike,
+    drugi_prilozi: d.prilozi,
+    mid: d.mid,
+  });
   if (!upisana) return;
   const izmene = rezimPosleRucnePoruke(razgovor);
   if (izmene) await izmeniRazgovor(userId, razgovor.id, izmene);
@@ -71,8 +79,17 @@ type Nastavak = () => Promise<void>;
 // upisale SVE, pa tek onda obrađivalo (debounce tada odgovara jednom, na poslednju).
 async function primiPoruku(veza: IgVeza, razgovor: Razgovor, d: WebhookDogadjaj): Promise<Nastavak | null> {
   const userId = veza.userId;
-  const poruka = await upisiJednom(userId, razgovor.id, { smer: "kupac", tekst: tekstPorukeKupca(d), prilozi: d.slike, mid: d.mid });
+  const poruka = await upisiJednom(userId, razgovor.id, {
+    smer: "kupac",
+    tekst: tekstPorukeKupca(d),
+    prilozi: d.slike,
+    drugi_prilozi: d.prilozi,
+    mid: d.mid,
+  });
   if (!poruka) return null; // već primljena (Meta ponavlja webhook)
+  // Koje vrste priloga kupci stvarno šalju vidi se samo iz loga (vrste, bez sadržaja i adresa).
+  const prilozi = logPriloga(d);
+  if (prilozi) console.info(`[asistent/instagram] ${prilozi}`);
 
   const izmene: IzmeneRazgovora = {
     poslednja_kupac: new Date(d.vreme).toISOString(),

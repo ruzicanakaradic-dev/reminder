@@ -36,7 +36,7 @@ export default async function NacrtPage({ params }: { params: Promise<{ id: stri
       }}
       test={test}
       razgovor={razgovor ? { kanal: razgovor.kanal, rezim: razgovor.rezim, kupac_username: razgovor.kupac_username } : null}
-      poruke={poruke.map((m) => ({ id: m.id, smer: m.smer, tekst: m.tekst, slika: m.prilozi.length > 0 }))}
+      poruke={poruke.map((m) => ({ id: m.id, smer: m.smer, tekst: m.tekst, slike: m.prilozi, prilozi: m.drugi_prilozi }))}
       odbijanje={odbijanje}
       customers={customers.map((c) => ({ ime: c.ime, telefon: c.telefon, grad: c.grad, adresa: c.adresa }))}
       products={products}

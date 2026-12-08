@@ -5,17 +5,17 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { AlertTriangle, ArrowLeft, Hand, Loader2, Pause, RotateCcw, Send } from "lucide-react";
 import { odgovoriKupcuAction, rezimRazgovoraPoIdAction } from "@/app/asistent/actions";
 import { razumljivaPoruka } from "@/lib/greske";
-import type { RezimRazgovora, SmerPoruke } from "@/lib/asistent/tipovi";
+import { PriloziPoruke } from "@/components/asistent/PriloziPoruke";
+import type { Prilog, RezimRazgovora, SmerPoruke } from "@/lib/asistent/tipovi";
 
 // Jedan razgovor sa kupcem (tab „Razgovori“, docs/asistent-spec.md §6):
 // prepiska, ko vodi razgovor (asistent / ti / pauza) i ručni odgovor kupcu.
 // Odgovor iz aplikacije ide samo dok Instagram to dozvoljava (24 h od poslednje
 // poruke kupca); posle toga se odgovara ručno u Instagramu.
 
-export type PorukaURazgovoru = { id: string; smer: SmerPoruke; tekst: string; slike: string[]; greska: boolean; vreme: string };
+export type PorukaURazgovoru = { id: string; smer: SmerPoruke; tekst: string; slike: string[]; prilozi: Prilog[]; greska: boolean; vreme: string };
 
 const MAX_ODGOVOR = 1500;
-const jeVeza = (u: string) => /^https:\/\//i.test(u);
 
 export function RazgovorEkran({
   id,
@@ -72,7 +72,7 @@ export function RazgovorEkran({
       try {
         const res = await odgovoriKupcuAction(id, zaSlanje);
         if (!res.ok) return setGreska(res.greska);
-        setPoruke((p) => [...p, { id: res.data.id, smer: "ruzica", tekst: res.data.tekst, slike: [], greska: false, vreme: "" }]);
+        setPoruke((p) => [...p, { id: res.data.id, smer: "ruzica", tekst: res.data.tekst, slike: [], prilozi: [], greska: false, vreme: "" }]);
         if (res.data.rezim !== rezim) {
           setRezim(res.data.rezim);
           setDoKrajaDana(true);
@@ -157,12 +157,7 @@ export function RazgovorEkran({
                         : { background: "var(--accent-100)", color: "var(--ink)", border: "1px solid var(--accent-300)", borderBottomRightRadius: 6 }
                     }
                   >
-                    {m.slike.filter(jeVeza).map((u, i) => (
-                      <a key={i} href={u} target="_blank" rel="noopener noreferrer" className="block text-xs underline mb-0.5">
-                        📷 slika {m.slike.length > 1 ? i + 1 : ""} (otvori)
-                      </a>
-                    ))}
-                    {m.slike.length > 0 && !m.slike.some(jeVeza) && <div className="text-xs opacity-80 mb-0.5">📷 slika</div>}
+                    <PriloziPoruke slike={m.slike} prilozi={m.prilozi} imaTekst={m.tekst !== ""} />
                     {m.tekst}
                   </div>
                   {m.greska && <span className="text-[11px] text-muted mt-0.5">asistent nije uspeo da odgovori; poslata je zamenska poruka</span>}

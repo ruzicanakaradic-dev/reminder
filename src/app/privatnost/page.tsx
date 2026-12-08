@@ -67,9 +67,10 @@ export default function PrivatnostPage() {
             </p>
             <p>
               <strong className="text-ink">Poruke sa Instagrama:</strong> kada biznis poveže svoj Instagram nalog,
-              aplikacija prima poruke koje kupci pošalju tom nalogu: tekst poruke, linkove ka slikama iz poruke, ime i
-              korisničko ime pošiljaoca na Instagramu i oznaku razgovora. Čuvaju se i odgovori poslati kupcu. Aplikacija
-              ne čita objave, pratioce ni druge razgovore kupca.
+              aplikacija prima poruke koje kupci pošalju tom nalogu: tekst poruke, linkove ka slikama i drugim prilozima
+              iz poruke (video, glasovna poruka, deljena objava ili reel), ime i korisničko ime pošiljaoca na Instagramu
+              i oznaku razgovora. Čuvaju se i odgovori poslati kupcu. Sami prilozi se ne čuvaju u aplikaciji: ostaju
+              na Instagramu, a čuva se samo link. Aplikacija ne čita objave, pratioce ni druge razgovore kupca.
             </p>
             <p>
               <strong className="text-ink">Obaveštenja:</strong> ako uključiš obaveštenja, čuva se tehnička adresa
@@ -96,7 +97,7 @@ export default function PrivatnostPage() {
             <p>Podaci se obrađuju uz pomoć ovih servisa, samo koliko je potrebno da aplikacija radi:</p>
             <ul className="list-disc space-y-1 pl-5">
               <li>Meta (Instagram) — prijem i slanje poruka preko zvaničnog Instagram API-ja;</li>
-              <li>Anthropic — obrada teksta poruka radi sastavljanja odgovora asistenta;</li>
+              <li>Anthropic — obrada teksta poruka i slika koje kupac pošalje, radi sastavljanja odgovora asistenta;</li>
               <li>Vercel i Railway — hosting aplikacije i baze podataka;</li>
               <li>
                 OpenStreetMap (Nominatim) i OSRM — adresa dostave se šalje radi izračunavanja rastojanja, bez imena
