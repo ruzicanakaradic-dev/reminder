@@ -6,8 +6,9 @@ import {
   MessageSquareText, Plus, Save, ScrollText, Trash2, Wallet, X,
 } from "lucide-react";
 import { sacuvajAsistentPodesavanjaAction } from "@/app/asistent/actions";
-import type {
-  AsistentPodesavanja, Jedinica, RezimRada, SirovUnosPodesavanja,
+import {
+  NAZIV_JEDINICE, OZNAKA_JEDINICE,
+  type AsistentPodesavanja, type Jedinica, type RezimRada, type SirovUnosPodesavanja,
 } from "@/lib/asistent/tipovi";
 import { razumljivaPoruka } from "@/lib/greske";
 import { formatNum, formatRSD } from "@/lib/format";
@@ -336,8 +337,8 @@ export function PodesavanjaForma({
               const cena = parseFloat(r.cena.replace(/\./g, "").replace(",", "."));
               const sazetak = [
                 r.kategorija.trim() || "Bez kategorije",
-                isNaN(cena) ? "bez cene" : `${formatRSD(cena)} / ${r.jedinica}`,
-                r.min.trim() ? `najmanje ${r.min.trim()} ${r.jedinica}` : null,
+                isNaN(cena) ? "bez cene" : `${formatRSD(cena)} / ${NAZIV_JEDINICE[r.jedinica]}`,
+                r.min.trim() ? `najmanje ${r.min.trim()} ${OZNAKA_JEDINICE[r.jedinica]}` : null,
               ].filter(Boolean).join(" · ");
               return (
                 <li key={r.kljuc} style={{ borderColor: "var(--divider-1)" }}>
@@ -377,19 +378,19 @@ export function PodesavanjaForma({
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                         <div>
-                          <label className="label" htmlFor={`cena-${r.kljuc}`}>Cena (RSD / {r.jedinica})</label>
+                          <label className="label" htmlFor={`cena-${r.kljuc}`}>Cena (RSD / {NAZIV_JEDINICE[r.jedinica]})</label>
                           <input id={`cena-${r.kljuc}`} className="input" inputMode="decimal" value={r.cena}
                             onChange={(e) => izmeniRed(r.kljuc, { cena: e.target.value })} />
                         </div>
                         <div>
-                          <label className="label" htmlFor={`min-${r.kljuc}`}>Najmanje ({r.jedinica})</label>
+                          <label className="label" htmlFor={`min-${r.kljuc}`}>Najmanje ({OZNAKA_JEDINICE[r.jedinica]})</label>
                           <input id={`min-${r.kljuc}`} className="input" inputMode="decimal" value={r.min}
                             onChange={(e) => izmeniRed(r.kljuc, { min: e.target.value })} />
                         </div>
                         <div className="col-span-2 sm:col-span-1">
                           <div className="label">Prodaje se na</div>
                           <div className="seg flex">
-                            {([["kg", "Kilogram"], ["box", "Kutiju"]] as const).map(([v, tekst]) => (
+                            {([["kg", "Kilogram"], ["box", "Kutiju"], ["kom", "Komad"]] as const).map(([v, tekst]) => (
                               <button key={v} type="button" onClick={() => izmeniRed(r.kljuc, { jedinica: v })}
                                 className={`seg-opt flex-1 ${r.jedinica === v ? "active" : ""}`}>
                                 {tekst}

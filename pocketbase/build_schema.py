@@ -377,7 +377,7 @@ asistent_podesavanja = collection(C_ASIST_PODES, "asistent_podesavanja", [
     select("rezim_rada", ["uvek", "van_radnog_vremena"]),
     text("radno_od", pattern=VREME_PATTERN),  # Europe/Belgrade
     text("radno_do", pattern=VREME_PATTERN),
-    # [{kategorija, naziv, cena_po_kg, min_kolicina, jedinica: "kg"|"box", aktivan}]
+    # [{kategorija, naziv, cena_po_kg, min_kolicina, jedinica: "kg"|"box"|"kom", aktivan}]
     json_field("katalog", max_size=200_000),
     number("min_dana_unapred", only_int=True, min_val=0),  # 2 = pravilo 48h
     number("kapacitet_dnevno", only_int=True, min_val=0),  # 0 = ne proveravaj

@@ -10,6 +10,7 @@ import { KorisnickaGreska } from "@/lib/greske";
 import { normalizePhone } from "@/lib/telefon";
 import {
   DEFAULT_ASISTENT_PODESAVANJA,
+  OZNAKA_JEDINICE,
   type AsistentPodesavanja,
   type AsistentPodesavanjaUnos,
   type Jedinica,
@@ -46,7 +47,7 @@ function broj(v: unknown): number | null {
 }
 
 function jedinica(v: unknown): Jedinica {
-  return v === "box" ? "box" : "kg";
+  return v === "box" || v === "kom" ? v : "kg";
 }
 
 // Naziv mesta: veliko prvo slovo svake reči ("novi sad" → "Novi Sad").
@@ -619,7 +620,7 @@ export type PravilaPorudzbine = Pick<AsistentPodesavanja, "katalog" | "gradovi_d
 };
 
 function kol(n: number, j: Jedinica): string {
-  return `${String(n).replace(".", ",")} ${j}`;
+  return `${String(n).replace(".", ",")} ${OZNAKA_JEDINICE[j]}`;
 }
 
 // Glavna provera: SVA pravila porudžbine na jednom mestu.
@@ -745,7 +746,8 @@ export function nacrtIzPrikupljenog(p: PrikupljenaPolja, katalog: KatalogStavka[
     const nadjeno = nadjiProizvod(katalog, s.naziv, s.kategorija);
     const cena = nadjeno.vrsta === "nadjen" ? nadjeno.stavka.cena_po_kg : null;
     const total = cena != null ? Math.round(s.kolicina * cena) : null;
-    return s.jedinica === "box"
+    // Kutija i komad nemaju težinu: količina ide u naziv, a u porudžbinu ukupna cena.
+    return s.jedinica !== "kg"
       ? { naziv: s.kolicina === 1 ? s.naziv : `${s.naziv} × ${s.kolicina}`, tezina_kg: null, cena_po_kg: null, total }
       : { naziv: s.naziv, tezina_kg: s.kolicina, cena_po_kg: cena, total };
   });

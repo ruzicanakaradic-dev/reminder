@@ -13,6 +13,7 @@ import {
   nacrtIzPrikupljenog,
   nadjiGrad,
   nadjiProizvod,
+  ocistiKatalog,
   proveriDatum,
   proveriPrikupljeno,
   rokPotvrde,
@@ -21,7 +22,7 @@ import {
   type PravilaPorudzbine,
 } from "@/lib/asistent/validacija";
 
-const st = (kategorija: string, naziv: string, cena: number, min: number, jedinica: "kg" | "box" = "kg", aktivan = true): KatalogStavka => ({
+const st = (kategorija: string, naziv: string, cena: number, min: number, jedinica: "kg" | "box" | "kom" = "kg", aktivan = true): KatalogStavka => ({
   kategorija, naziv, cena_po_kg: cena, min_kolicina: min, jedinica, aktivan,
 });
 
@@ -316,4 +317,36 @@ test("nacrtIzPrikupljenog: oblik OrderInput, cene iz kataloga", () => {
   assert.equal(pre.licno_preuzimanje, true);
   assert.equal(pre.grad, null);
   assert.equal(pre.adresa, null);
+});
+
+// ── Proizvodi na komad (popsi, uskršnja kutija…) ───────────────────
+
+const SA_KOMADIMA: PravilaPorudzbine = { ...PRAVILA, katalog: [...KATALOG, st("Na komad", "Popsi (cake pops)", 150, 4, "kom"), st("Štrudle", "Štrudla sa makom", 1500, 1)] };
+
+test("komad: cena je po komadu, minimum u komadima, jedinica iz kataloga", () => {
+  const r = proveriPrikupljeno({ ...puna, stavke: [{ naziv: "popsi", kolicina: 20, jedinica: "kg" }, { naziv: "strudla sa makom", kolicina: 1, jedinica: "kg" }] }, SA_KOMADIMA);
+  assert.deepEqual(r.fali, []);
+  assert.equal(r.prikupljeno.stavke[0].jedinica, "kom");
+  assert.equal(r.okvirna_cena, 20 * 150 + 1500);
+  // 20 komada nije 20 kg: upozorenje za veliku porudžbinu se ne pali
+  assert.equal(r.upozorenja.length, 0);
+  const malo = proveriPrikupljeno({ ...puna, stavke: [{ naziv: "popsi", kolicina: 2, jedinica: "kom" }] }, SA_KOMADIMA);
+  assert.match(malo.fali.map((f) => f.razlog).join(" "), /najmanja porudžbina je 4 kom, a traženo je 2 kom/);
+});
+
+test("komad: u nacrtu ide kao „naziv × N“ sa ukupnom cenom, bez težine", () => {
+  const r = proveriPrikupljeno({ ...puna, stavke: [{ naziv: "Popsi (cake pops)", kolicina: 12, jedinica: "kom" }, { naziv: "Reforma", kolicina: 2, jedinica: "kg" }] }, SA_KOMADIMA);
+  const n = nacrtIzPrikupljenog(r.prikupljeno, SA_KOMADIMA.katalog, "2026-12-07");
+  assert.deepEqual(n.items, [
+    { naziv: "Popsi (cake pops) × 12", tezina_kg: null, cena_po_kg: null, total: 1800 },
+    { naziv: "Reforma", tezina_kg: 2, cena_po_kg: 2200, total: 4400 },
+  ]);
+  assert.equal(n.total, 6200);
+});
+
+test("komad: katalog sa forme i iz baze čuva jedinicu „kom“; nepoznata jedinica je kg", () => {
+  const red = { kategorija: "Na komad", naziv: "Popsi", cena_po_kg: 150, min_kolicina: 4, aktivan: true };
+  assert.equal(ocistiKatalog([{ ...red, jedinica: "kom" }])[0].jedinica, "kom");
+  assert.equal(ocistiKatalog([{ ...red, jedinica: "box" }])[0].jedinica, "box");
+  assert.equal(ocistiKatalog([{ ...red, jedinica: "tona" }])[0].jedinica, "kg");
 });

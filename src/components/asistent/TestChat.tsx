@@ -6,6 +6,7 @@ import { ArrowLeft, ImagePlus, Loader2, RotateCcw, Send, Wrench } from "lucide-r
 import { formatDatum, formatNum, formatRSD } from "@/lib/format";
 import type { TestStanje } from "@/lib/asistent/kanali/web";
 import type { IshodObrade, Korak } from "@/lib/asistent/mozak";
+import { OZNAKA_JEDINICE } from "@/lib/asistent/tipovi";
 
 // Test chat asistenta (/asistent/test). Poruke idu na /api/asistent/test, koji
 // ih pušta kroz isti „mozak“ kao Instagram. Ništa ne izlazi iz aplikacije.
@@ -282,7 +283,7 @@ export function TestChat() {
                 {p.stavke.map((s, i) => (
                   <Red key={i} naziv={s.kategorija ?? "Proizvod"}>
                     {s.naziv}
-                    {s.kolicina > 0 ? `, ${formatNum(s.kolicina, s.kolicina % 1 ? 1 : 0)} ${s.jedinica === "box" ? "kut." : "kg"}` : ""}
+                    {s.kolicina > 0 ? `, ${formatNum(s.kolicina, s.kolicina % 1 ? 1 : 0)} ${OZNAKA_JEDINICE[s.jedinica] ?? "kg"}` : ""}
                   </Red>
                 ))}
                 {p.datum_isporuke && <Red naziv="Datum">{/^\d{4}-\d{2}-\d{2}$/.test(p.datum_isporuke) ? formatDatum(p.datum_isporuke) : p.datum_isporuke}</Red>}

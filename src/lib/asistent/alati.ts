@@ -58,7 +58,7 @@ export const ALATI: Anthropic.Tool[] = [
             properties: {
               naziv: { type: "string", description: "Naziv proizvoda iz kataloga." },
               kategorija: { type: "string", description: "Kategorija iz kataloga; obavezno kad isti naziv postoji u više kategorija." },
-              kolicina: { type: "number", description: "Količina u jedinici iz kataloga (kg ili broj kutija). 0 ako kupac još nije rekao." },
+              kolicina: { type: "number", description: "Količina u jedinici iz kataloga (kg, broj kutija ili broj komada). 0 ako kupac još nije rekao." },
             },
             required: ["naziv", "kolicina"],
           },

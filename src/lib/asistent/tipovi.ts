@@ -5,7 +5,13 @@ import type { OrderInput } from "@/lib/types";
 
 // ── Podešavanja (kolekcija asistent_podesavanja, jedan red po korisnici) ──
 
-export type Jedinica = "kg" | "box";
+// Na šta se proizvod prodaje: kilogram, kutija ili komad. Cena u katalogu
+// (`cena_po_kg`) je uvek cena JEDNE jedinice, ma koja da je.
+export type Jedinica = "kg" | "box" | "kom";
+export const JEDINICE: readonly Jedinica[] = ["kg", "box", "kom"];
+// Kako se jedinica piše uz broj („2 kg“, „1 kut.“, „12 kom“) i u ceni („RSD/kutija“).
+export const OZNAKA_JEDINICE: Record<Jedinica, string> = { kg: "kg", box: "kut.", kom: "kom" };
+export const NAZIV_JEDINICE: Record<Jedinica, string> = { kg: "kg", box: "kutija", kom: "komad" };
 
 // Stavka kataloga. `cena_po_kg` je cena po jedinici: RSD/kg, a za `box` RSD po kutiji.
 export type KatalogStavka = {

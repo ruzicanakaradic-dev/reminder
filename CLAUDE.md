@@ -168,6 +168,13 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   kroz pravi model (troši kredit; traži `ASISTENT_EVAL_EMAIL`), piše `docs/asistent-eval-izvestaj.md`;
   `-- --spisak` samo osvežava `docs/asistent-scenariji.md`.
 - Ružicin katalog i pravila: `pocketbase/seed_asistent_ruzica.py` (`--pregled` = bez pisanja).
+  Dopuna iz stvarnih porudžbina i prepiske (proizvodi kojih nema u cenovniku, mesta dostave Novi Sad–Beograd,
+  pravila o miksu, količini i dostavi; monoporcije na komad): `pocketbase/dopuna_kataloga_ruzica.py`
+  (bez `--primeni` samo pregled; dodaje samo ono čega nema, cene i minimume postojećih redova ne dira).
+- **Jedinice u katalogu:** `kg`, `box` (kutija) i `kom` (komad); `cena_po_kg` je cena jedne jedinice. Oznake su u
+  `OZNAKA_JEDINICE`/`NAZIV_JEDINICE` (`tipovi.ts`). Kutija i komad u nacrt ulaze kao „naziv × N“ sa ukupnom cenom.
+- **Van kataloga:** za ODREĐEN proizvod kog nema u katalogu ni u dodatnim pravilima model ne nudi drugi, nego predaje
+  razgovor vlasnici. Šta ulazi u neki proizvod (npr. vrste u miksu) piše se u „dodatna pravila“.
   Zvanične cene su u Google tabeli koju čita javna porudžbenica (`rdk-porudzbenica`), ne u `rdk_proizvodi.xlsx`.
 - **Zahtev za vlasnicu:** datum pre redovnog roka (`min_dana_unapred`) i mesto dostave van spiska se NE
   odbijaju: nacrt ide vlasnici sa `podaci.za_odluku` (šta odstupa), a model kupcu ništa ne obećava.
