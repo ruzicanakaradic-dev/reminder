@@ -183,6 +183,8 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   (bez `--primeni` samo pregled; dodaje samo ono čega nema, cene i minimume postojećih redova ne dira).
   Sitni kolači su JEDAN proizvod, „Miks sitnih kolača“; redovi pakovanja iz cenovnika (Classic Box, Celebration Box,
   Party Pack) su isključeni, jer bi „sitni kolači“ inače bili nejasan proizvod i asistent bi pitao kupca koji.
+- Čišćenje probnih razgovora: `pocketbase/obrisi_razgovore.py --zadrzi "Ime Prezime"` (može više puta; bez `--primeni` samo pregled).
+  Briše razgovore naloga sa porukama i nacrtima, osim navedenih; porudžbine i kupce ne dira. Imena kupaca se ne upisuju u skriptu.
 - **Jedinice u katalogu:** `kg`, `box` (kutija) i `kom` (komad); `cena_po_kg` je cena jedne jedinice. Oznake su u
   `OZNAKA_JEDINICE`/`NAZIV_JEDINICE` (`tipovi.ts`). Kutija i komad u nacrt ulaze kao „naziv × N“ sa ukupnom cenom.
 - **Van kataloga:** za ODREĐEN proizvod kog nema u katalogu ni u dodatnim pravilima model ne nudi drugi, nego predaje
