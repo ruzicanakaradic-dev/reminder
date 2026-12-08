@@ -896,3 +896,28 @@ Dugme „Napravi nacrt“ je nudilo samo mesto dostave, jer proizvod i količina
   posle podataka (porudžbina za firmu)“ — `sacuvaj_podatke` pre `predaj_vlasnici`.
 - Izmena menja ponašanje modela. Unit testovi pokrivaju pravila; eval kroz pravi model za ovu izmenu NIJE pušten pri
   pisanju (nema lokalnog `.env.local`) — pustiti `npm run asistent:eval` pre ili odmah posle puštanja.
+
+## Dodatak: sitni kolači su jedan proizvod (8. dec 2026)
+
+U probi „10 kg sitnih kolača“ asistent nije sačuvao proizvod i pitao bi kupca koji su to sitni kolači. Igor: „sitni
+kolači“ i „miks sitnih kolača“ su isto, cena je poznata (2.500 RSD/kg), a šta ulazi u miks već piše u pravilima.
+
+**Uzrok je u katalogu, ne u modelu**
+- U kategoriji „Sitni kolači“ su tri reda iz cenovnika: Classic Box (1 kg), Celebration Box (2 kg) i Party Pack (3 kg+).
+  To su pakovanja istog miksa sa porudžbenice, po istoj ceni. `nadjiProizvod("sitni kolači")` je zato vraćao „nejasno“
+  (tri jednaka kandidata), pa proizvod nije ulazio u `stavke` ni u okvirnu cenu.
+- `pocketbase/dopuna_kataloga_ruzica.py` sada dodaje jedan proizvod, „Miks sitnih kolača“ (2.500 RSD/kg, najmanje 2 kg),
+  i isključuje ta tri reda (ne briše ih). Dopisuje i drugi pasus pravila („Sitni kolači i miks su isto“): ne pitati
+  koji sitni kolači, a nazivi pakovanja sa porudžbenice su isti miks. Pasusi se dopisuju svaki za sebe, po svojoj oznaci.
+- Skriptu na produkciji pokreće Igor (pregled, pa `--primeni`). Dok se ne pokrene, ponašanje je staro.
+
+**Greška u prepoznavanju reči (`istaRec`, `validacija.ts`)**
+- „minjoni“ su se prepoznavali kao „Mini torta“: kratka reč je važila kao ista ako je početak duže. Sada kratka reč sme
+  da se razlikuje samo u nastavku (razlika u dužini najviše 2 slova). „minjoni“ sada daju dva proizvoda sa minjonima,
+  pa asistent pita koji.
+
+**Minjoni** (Igor, isti dan): jesu vrsta u miksu, ali se poručuju i zasebno (kategorija „Minjoni“ u katalogu, dva
+proizvoda). Treći pasus pravila („Minjoni mogu i zasebno“) to kaže modelu, da kupca koji hoće samo minjone ne vodi na miks.
+
+**Nije menjano:** „miks“ bez ičeg drugog ostaje nejasno (Miks minjoni ili Miks sitnih kolača); „mix“ sa x i „posni
+kolači“ bez reči „sitni“ server ne prepoznaje sam (model ih prevodi na naziv iz kataloga, uz pravilo iz pasusa).

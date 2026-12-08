@@ -23,9 +23,14 @@ kao ostale klasične torte. Najmanja količina je najmanja koja je stvarno proda
     obzira na velika slova i kvačice) — cene i minimume postojećih redova ne dira;
   • isključuje (ne briše) dva reda „Premium monoporcije“ na kutiju, jer
     monoporcije idu na komad — vraćaju se jednim klikom u aplikaciji;
+  • sitne kolače svodi na JEDAN proizvod, „Miks sitnih kolača“: tri reda iz
+    cenovnika (Classic Box, Celebration Box, Party Pack) su pakovanja istog miksa
+    po istoj ceni, pa asistent nije znao koji je „sitni kolači“ i pitao je kupca.
+    Ta tri reda se isključuju (ne brišu);
   • u mesta dostave dodaje ona kojih na spisku nema;
-  • dopisuje pravila (miks, količina, dostava, dekoracija, slani program) na
-    kraj „dodatnih pravila“, ako već nisu upisana;
+  • dopisuje pravila (miks, količina, dostava, dekoracija, slani program; i da su
+    „sitni kolači“ i „miks sitnih kolača“ isto) na kraj „dodatnih pravila“, svaki
+    pasus samo ako već nije upisan;
   • ne dira prekidač, režim rada, budžet ni brojač troška.
 Ponovno pokretanje je bezbedno (drugi put nema šta da doda).
 
@@ -79,6 +84,9 @@ DOPUNA = [
     ("Slano",           "Slani rolat",                  2500, 1,   "kg",  True,  (4, 2500)),
     ("Slano",           "Slane kuglice",                2500, 1,   "kg",  True,  (1, 2500)),
     ("Slano",           "Slana torta",                  2500, 2,   "kg",  True,  (0, 2500)),  # cena iz prepiske
+    # Sitni kolači = miks sitnih kolača (Igor, 8. dec 2026): jedan proizvod po ceni iz cenovnika.
+    # Minimum ostaje 2 kg (odluka od 8. dec 2026). Zamenjuje tri reda pakovanja, vidi ISKLJUCI.
+    ("Sitni kolači",    "Miks sitnih kolača",           2500, 2,   "kg",  True,  (None, 2500)),
     # Na komad. Monoporcije: u porudžbinama 7 i 10 komada po 500 RSD (vođeno kao „1 kg = 3.500“).
     ("Monoporcije",     "Raw monoporcija",               500, 6,   "kom", True,  (5, 500)),
     ("Na komad",        "Popsi (cake pops)",             150, 4,   "kom", True,  (9, 150)),
@@ -95,10 +103,16 @@ ISTO_STO = {
     "slani kroasani": ["kroasani"],
     "raw monoporcija": ["raw monoporcije", "monoporcija", "monoporcije"],
     "slani rolat": ["slani rolat ajvar", "rolat ajvar"],
+    "miks sitnih kolaca": ["miks kolaca", "sitni kolaci", "sitni kolaci (miks)", "miks sitnih kolaca (posni ili mrsni)"],
 }
 
 # Monoporcije idu na komad, pa se redovi na kutiju iz cenovnika isključuju (ne brišu se).
-ISKLJUCI = ["Box 6 komada (miks premium ukusa)", "Box 12 komada"]
+ISKLJUCI = [
+    # monoporcije idu na komad
+    "Box 6 komada (miks premium ukusa)", "Box 12 komada",
+    # pakovanja istog miksa sitnih kolača; proizvod je „Miks sitnih kolača“
+    "Classic Box (1kg — 30 kom.)", "Celebration Box (2kg — 60 kom.)", "Party Pack (3kg+)",
+]
 
 # Dostava: sva mesta od Novog Sada do Beograda, uključujući Ripanj. Mesto kog nema
 # na spisku i dalje može — ide vlasnici kao zahtev uz nacrt.
@@ -129,6 +143,25 @@ DODATNA_PRAVILA = (
     "Sve se prodaje na kilogram (i slani program: slani rolati, slane torte, slane kuglice, peciva, kroasani, projice; "
     "i štrudle), osim monoporcija i popsa, koji idu na komad."
 )
+# Drugi pasus, dopisuje se odvojeno (prvi je na produkciji već upisan).
+OZNAKA_MIKSA = "Sitni kolači i miks su isto"
+PRAVILO_MIKSA = (
+    f"{OZNAKA_MIKSA}: „sitni kolači“, „miks sitnih kolača“, „miks kolača“ i „mešani kolači“ su jedan proizvod, "
+    "„Miks sitnih kolača“ iz kataloga, po ceni iz kataloga. Ne pitaj kupca koji sitni kolači: reci cenu, pa pitaj "
+    "za količinu i da li želi posni ili mrsni. „Classic Box“, „Celebration Box“ i „Party Pack“ sa porudžbenice su "
+    "nazivi pakovanja tog istog miksa (1 kg, 2 kg, 3 kg i više), ne posebni proizvodi."
+)
+# Treći pasus (Igor, 8. dec 2026): minjoni su i vrsta u miksu i zaseban proizvod.
+# Bez ovoga prvi pasus („kad kupac pita za neku od tih vrsta… poruči kao miks“)
+# vodi kupca koji hoće samo minjone na miks, iako u katalogu postoji kategorija „Minjoni“.
+OZNAKA_MINJONA = "Minjoni mogu i zasebno"
+PRAVILO_MINJONA = (
+    f"{OZNAKA_MINJONA}: minjoni su jedna od vrsta u miksu sitnih kolača, ali se poručuju i kao zaseban proizvod "
+    "(kategorija „Minjoni“ u katalogu). Kad kupac traži samo minjone, ponudi proizvode iz te kategorije i pitaj koje "
+    "želi; ne vodi ih kao miks sitnih kolača."
+)
+# (oznaka po kojoj se prepoznaje da je pasus već upisan, tekst pasusa)
+PASUSI = [(OZNAKA_PRAVILA, DODATNA_PRAVILA), (OZNAKA_MIKSA, PRAVILO_MIKSA), (OZNAKA_MINJONA, PRAVILO_MINJONA)]
 MAX_DODATNA_PRAVILA = 5000  # isto ograničenje kao u aplikaciji (validacija.ts)
 
 
@@ -181,37 +214,41 @@ def nova_mesta(postojeca: list) -> list:
     return [m for m in MESTA_DOSTAVE if kljuc(m) not in ima]
 
 
+def pasusi_koji_fale(postojeca: str) -> list:
+    """Pasusi iz PASUSI čije oznake još nema u postojećim pravilima."""
+    ima = (postojeca or "").lower()
+    return [tekst for oznaka, tekst in PASUSI if oznaka.lower() not in ima]
+
+
 def nova_pravila(postojeca: str) -> str:
-    """Postojeća dodatna pravila + naš pasus (ako već nije upisan)."""
+    """Postojeća dodatna pravila + naši pasusi (svaki samo ako već nije upisan)."""
     postojeca = (postojeca or "").strip()
-    if OZNAKA_PRAVILA.lower() in postojeca.lower():
-        return postojeca
-    spojeno = f"{postojeca}\n\n{DODATNA_PRAVILA}" if postojeca else DODATNA_PRAVILA
+    spojeno = "\n\n".join([p for p in [postojeca, *pasusi_koji_fale(postojeca)] if p])
     if len(spojeno) > MAX_DODATNA_PRAVILA:
         sys.exit(f"Dodatna pravila bi imala {len(spojeno)} znakova (najviše {MAX_DODATNA_PRAVILA}). Skrati postojeća pa ponovi.")
     return spojeno
 
 
-def ispisi(nove: list, pravila_se_menjaju: bool, ugaseni: list, mesta: list) -> None:
+def ispisi(nove: list, novi_pasusi: list, ugaseni: list, mesta: list) -> None:
     prodaja = {naziv: p for _k, naziv, _c, _m, _j, _a, p in DOPUNA}
     print(f"Dodaje se {len(nove)} proizvoda:")
     for s in nove:
         puta, poslednja = prodaja[s["naziv"]]
         napomena = "" if poslednja == s["cena_po_kg"] else f"  (poslednji put {poslednja}, podignuto na današnju cenu)"
         iskljucen = "" if s["aktivan"] else "  [ISKLJUČEN — sezonski]"
-        izvor = f"prodato {puta}×" if puta else "cena iz prepiske"
+        izvor = "cena iz cenovnika" if puta is None else f"prodato {puta}×" if puta else "cena iz prepiske"
         print(f"  {s['kategorija']:<16} {s['naziv']:<30} {s['cena_po_kg']:>5} RSD/{s['jedinica']:<3} "
               f"najmanje {s['min_kolicina']:<3}  {izvor}{napomena}{iskljucen}")
-    print("\nIsključuje se (monoporcije idu na komad): " + (", ".join(ugaseni) if ugaseni else "ništa."))
+    print("\nIsključuje se (ne briše se): " + (", ".join(ugaseni) if ugaseni else "ništa."))
     print("\nMesta dostave, dodaje se " + (f"{len(mesta)}: " + ", ".join(mesta) if mesta else "0."))
-    print("\nDodatna pravila: " + ("dopisuje se pasus:\n  " + DODATNA_PRAVILA if pravila_se_menjaju else "pasus je već upisan, ne menja se."))
+    print("\nDodatna pravila: " + ("dopisuje se:\n  " + "\n\n  ".join(novi_pasusi) if novi_pasusi else "sve je već upisano, ne menja se."))
 
 
 def main() -> None:
     proveri_dopunu()
 
     if "--pregled" in sys.argv:
-        ispisi(nove_stavke([]), True, ISKLJUCI, MESTA_DOSTAVE)
+        ispisi(nove_stavke([]), pasusi_koji_fale(""), ISKLJUCI, MESTA_DOSTAVE)
         print("\nNišta nije upisano (--pregled; poređenje sa stvarnim katalogom traži PB_URL i superuser podatke).", file=sys.stderr)
         return
 
@@ -265,13 +302,13 @@ def main() -> None:
     katalog_posle, ugaseni = iskljuci_kutije(katalog)
     mesta = nova_mesta(gradovi)
     pravila = nova_pravila(red.get("dodatna_pravila") or "")
-    pravila_se_menjaju = pravila != (red.get("dodatna_pravila") or "").strip()
+    novi_pasusi = pasusi_koji_fale(red.get("dodatna_pravila") or "")
     if len(gradovi) + len(mesta) > MAX_GRADOVA:
         sys.exit(f"Spisak mesta bi imao {len(gradovi) + len(mesta)} stavki (najviše {MAX_GRADOVA}).")
 
     print(f"U katalogu je sada {len(katalog)} proizvoda, na spisku dostave {len(gradovi)} mesta.")
-    ispisi(nove, pravila_se_menjaju, ugaseni, mesta)
-    if not nove and not pravila_se_menjaju and not ugaseni and not mesta:
+    ispisi(nove, novi_pasusi, ugaseni, mesta)
+    if not nove and not novi_pasusi and not ugaseni and not mesta:
         print("\nNema šta da se doda.")
         return
     if not primeni:

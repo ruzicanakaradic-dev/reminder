@@ -399,3 +399,32 @@ test("dobaDana: jutro do 10 h, dan do 18 h, posle toga veče", () => {
   assert.equal(dobaDana("04:59"), "vece");
   assert.equal(dobaDana(""), "dan"); // neispravan unos: neutralno
 });
+
+test("nadjiProizvod: „sitni kolači“ je jedan proizvod kad je miks jedini aktivan u toj kategoriji", () => {
+  const boks = (naziv: string, aktivan: boolean): KatalogStavka => ({ kategorija: "Sitni kolači", naziv, cena_po_kg: 2500, min_kolicina: 2, jedinica: "kg", aktivan });
+  const ostalo: KatalogStavka[] = [
+    { kategorija: "Minjoni", naziv: "Miks minjoni (Classic)", cena_po_kg: 2500, min_kolicina: 2, jedinica: "kg", aktivan: true },
+    { kategorija: "Minjoni", naziv: "Domaći čokoladni minjoni", cena_po_kg: 2500, min_kolicina: 2, jedinica: "kg", aktivan: true },
+    { kategorija: "Posebne torte", naziv: "Mini torta", cena_po_kg: 2500, min_kolicina: 1, jedinica: "kg", aktivan: true },
+    { kategorija: "Kolači", naziv: "Princes krofne", cena_po_kg: 2500, min_kolicina: 1, jedinica: "kg", aktivan: true },
+  ];
+  // Kako je bilo: tri pakovanja istog miksa u kategoriji → server ne zna koji je, pa asistent pita kupca.
+  const pakovanja = [boks("Classic Box (1kg — 30 kom.)", true), boks("Celebration Box (2kg — 60 kom.)", true), boks("Party Pack (3kg+)", true), ...ostalo];
+  assert.equal(nadjiProizvod(pakovanja, "sitni kolači").vrsta, "nejasno");
+  // Kako treba: pakovanja ugašena, jedan proizvod.
+  const katalog = [boks("Classic Box (1kg — 30 kom.)", false), boks("Celebration Box (2kg — 60 kom.)", false), boks("Party Pack (3kg+)", false), boks("Miks sitnih kolača", true), ...ostalo];
+  for (const upit of ["sitni kolači", "sitnih kolača", "Miks sitnih kolača", "miks kolača", "sitne kolače"]) {
+    const r = nadjiProizvod(katalog, upit);
+    assert.equal(r.vrsta === "nadjen" ? r.stavka.naziv : r.vrsta, "Miks sitnih kolača", upit);
+  }
+  const p = proveriPrikupljeno({ stavke: [{ naziv: "sitni kolači", kolicina: 10, jedinica: "kg" }] }, { ...PRAVILA, katalog });
+  assert.equal(p.okvirna_cena, 25000);
+  assert.equal(p.prikupljeno.nepoznate_stavke, undefined);
+  assert.equal(p.velika_porudzbina, true);
+  // „minjoni“ nisu „Mini torta“: dva proizvoda sa minjonima → pitati koji
+  const minjoni = nadjiProizvod(katalog, "minjoni");
+  assert.equal(minjoni.vrsta, "nejasno");
+  assert.deepEqual(minjoni.vrsta === "nejasno" ? minjoni.predlozi.map((k) => k.naziv).sort() : [], ["Domaći čokoladni minjoni", "Miks minjoni (Classic)"]);
+  const mini = nadjiProizvod(katalog, "mini torta");
+  assert.equal(mini.vrsta === "nadjen" ? mini.stavka.naziv : mini.vrsta, "Mini torta");
+});
