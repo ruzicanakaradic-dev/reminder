@@ -1,0 +1,215 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { AlertTriangle, ArrowLeft, Hand, Loader2, Pause, RotateCcw, Send } from "lucide-react";
+import { odgovoriKupcuAction, rezimRazgovoraPoIdAction } from "@/app/asistent/actions";
+import { razumljivaPoruka } from "@/lib/greske";
+import type { RezimRazgovora, SmerPoruke } from "@/lib/asistent/tipovi";
+
+// Jedan razgovor sa kupcem (tab „Razgovori“, docs/asistent-spec.md §6):
+// prepiska, ko vodi razgovor (asistent / ti / pauza) i ručni odgovor kupcu.
+// Odgovor iz aplikacije ide samo dok Instagram to dozvoljava (24 h od poslednje
+// poruke kupca); posle toga se odgovara ručno u Instagramu.
+
+export type PorukaURazgovoru = { id: string; smer: SmerPoruke; tekst: string; slike: string[]; greska: boolean; vreme: string };
+
+const MAX_ODGOVOR = 1500;
+const jeVeza = (u: string) => /^https:\/\//i.test(u);
+
+export function RazgovorEkran({
+  id,
+  kupac,
+  username,
+  rezim: pocetniRezim,
+  privremeno,
+  prozorOtvoren,
+  kupacPisao,
+  nacrtId,
+  poruke: pocetne,
+}: {
+  id: string;
+  kupac: string;
+  username: string | null;
+  rezim: RezimRazgovora;
+  privremeno: boolean; // preuzet samo do kraja dana (posle ručne poruke)
+  prozorOtvoren: boolean;
+  kupacPisao: string | null; // „pre 2 h“
+  nacrtId: string | null;
+  poruke: PorukaURazgovoru[];
+}) {
+  const [rezim, setRezim] = useState(pocetniRezim);
+  const [doKrajaDana, setDoKrajaDana] = useState(privremeno);
+  const [poruke, setPoruke] = useState(pocetne);
+  const [tekst, setTekst] = useState("");
+  const [greska, setGreska] = useState<string | null>(null);
+  const [radi, start] = useTransition();
+  const dno = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    dno.current?.scrollIntoView({ block: "end" });
+  }, [poruke.length]);
+
+  function promeniRezim(novi: RezimRazgovora) {
+    setGreska(null);
+    start(async () => {
+      try {
+        const res = await rezimRazgovoraPoIdAction(id, novi);
+        if (!res.ok) return setGreska(res.greska);
+        setRezim(res.data);
+        setDoKrajaDana(false);
+      } catch (e) {
+        setGreska(razumljivaPoruka(e));
+      }
+    });
+  }
+
+  function posalji() {
+    const zaSlanje = tekst.trim();
+    if (!zaSlanje) return;
+    setGreska(null);
+    start(async () => {
+      try {
+        const res = await odgovoriKupcuAction(id, zaSlanje);
+        if (!res.ok) return setGreska(res.greska);
+        setPoruke((p) => [...p, { id: res.data.id, smer: "ruzica", tekst: res.data.tekst, slike: [], greska: false, vreme: "" }]);
+        if (res.data.rezim !== rezim) {
+          setRezim(res.data.rezim);
+          setDoKrajaDana(true);
+        }
+        setTekst("");
+      } catch (e) {
+        setGreska(razumljivaPoruka(e));
+      }
+    });
+  }
+
+  const opis =
+    rezim === "bot"
+      ? "Asistent odgovara kupcu u ovom razgovoru."
+      : rezim === "pauza"
+        ? "Razgovor je pauziran: asistent ne odgovara dok ga ne vratiš."
+        : doKrajaDana
+          ? "Razgovor vodiš ti do kraja dana (pisano je ručno). Sutra ga asistent ponovo preuzima, osim ako ga preuzmeš trajno."
+          : "Razgovor vodiš ti: asistent u njemu ne odgovara dok ga ne vratiš.";
+
+  return (
+    <div className="space-y-4 animate-in">
+      <div className="flex items-center justify-between gap-3">
+        <Link href="/asistent?tab=razgovori" className="btn btn-secondary text-sm">
+          <ArrowLeft size={16} /> Razgovori
+        </Link>
+        {nacrtId && (
+          <Link href={`/asistent/nacrt/${nacrtId}`} className="btn btn-primary text-sm">
+            Nacrt čeka potvrdu
+          </Link>
+        )}
+      </div>
+
+      <div className="card p-4 space-y-3">
+        <div>
+          <div className="text-lg font-extrabold text-ink break-words">{kupac}</div>
+          <div className="text-xs text-muted flex flex-wrap gap-x-3">
+            {username && <span>@{username}</span>}
+            <span>Instagram</span>
+            {kupacPisao && <span>kupac pisao {kupacPisao}</span>}
+          </div>
+        </div>
+        <p className="text-sm text-muted">{opis}</p>
+        <div className="flex flex-wrap gap-2">
+          {(rezim !== "ruzica" || doKrajaDana) && (
+            <button type="button" onClick={() => promeniRezim("ruzica")} disabled={radi} className="btn btn-secondary text-sm">
+              <Hand size={16} /> {rezim === "ruzica" ? "Preuzmi trajno" : "Preuzmi razgovor"}
+            </button>
+          )}
+          {rezim !== "bot" && (
+            <button type="button" onClick={() => promeniRezim("bot")} disabled={radi} className="btn btn-secondary text-sm">
+              <RotateCcw size={16} /> Vrati asistentu
+            </button>
+          )}
+          {rezim !== "pauza" && (
+            <button type="button" onClick={() => promeniRezim("pauza")} disabled={radi} className="btn btn-secondary text-sm">
+              <Pause size={16} /> Pauziraj
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="card p-4">
+        {poruke.length === 0 ? (
+          <p className="text-sm text-muted">Još nema poruka u ovom razgovoru.</p>
+        ) : (
+          <div className="space-y-2.5 max-h-[60vh] overflow-y-auto pr-1">
+            {poruke.map((m) =>
+              m.smer === "sistem" ? (
+                <div key={m.id} className="text-center text-xs text-muted px-6">{m.tekst}</div>
+              ) : (
+                <div key={m.id} className={`flex flex-col ${m.smer === "kupac" ? "items-start" : "items-end"}`}>
+                  <span className="text-[10px] font-bold uppercase tracking-wide text-muted mb-0.5">
+                    {m.smer === "kupac" ? "kupac" : m.smer === "bot" ? "asistent" : "ti"}
+                    {m.vreme ? ` · ${m.vreme}` : ""}
+                  </span>
+                  <div
+                    className="max-w-[85%] rounded-2xl px-3.5 py-2 text-[15px] leading-snug whitespace-pre-wrap break-words"
+                    style={
+                      m.smer === "kupac"
+                        ? { background: "var(--track)", color: "var(--ink)", borderBottomLeftRadius: 6 }
+                        : { background: "var(--accent-100)", color: "var(--ink)", border: "1px solid var(--accent-300)", borderBottomRightRadius: 6 }
+                    }
+                  >
+                    {m.slike.filter(jeVeza).map((u, i) => (
+                      <a key={i} href={u} target="_blank" rel="noopener noreferrer" className="block text-xs underline mb-0.5">
+                        📷 slika {m.slike.length > 1 ? i + 1 : ""} (otvori)
+                      </a>
+                    ))}
+                    {m.slike.length > 0 && !m.slike.some(jeVeza) && <div className="text-xs opacity-80 mb-0.5">📷 slika</div>}
+                    {m.tekst}
+                  </div>
+                  {m.greska && <span className="text-[11px] text-muted mt-0.5">asistent nije uspeo da odgovori; poslata je zamenska poruka</span>}
+                </div>
+              )
+            )}
+            <div ref={dno} />
+          </div>
+        )}
+      </div>
+
+      <div className="card p-4 space-y-2">
+        {prozorOtvoren ? (
+          <>
+            <label className="label" htmlFor="odgovor-kupcu">Odgovori kupcu</label>
+            <textarea
+              id="odgovor-kupcu"
+              value={tekst}
+              onChange={(e) => setTekst(e.target.value)}
+              className="textarea"
+              rows={3}
+              maxLength={MAX_ODGOVOR}
+              placeholder="Poruka ide kupcu u Instagram poruke"
+            />
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs text-muted">Kad odgovoriš ručno, asistent u ovom razgovoru ćuti do kraja dana.</p>
+              <button type="button" onClick={posalji} disabled={radi || !tekst.trim()} className="btn btn-primary shrink-0">
+                {radi ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />} Pošalji
+              </button>
+            </div>
+          </>
+        ) : (
+          <p className="text-sm flex items-start gap-2" style={{ color: "var(--brand)" }}>
+            <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+            <span>
+              Prošlo je više od 24 sata od poslednje poruke kupca, pa Instagram ne dozvoljava slanje iz aplikacije (ni asistentu). Odgovori ručno u
+              Instagramu; kad kupac ponovo piše, slanje odavde opet radi.
+            </span>
+          </p>
+        )}
+        {greska && (
+          <div role="alert" className="text-sm flex items-start gap-2" style={{ color: "var(--brand)" }}>
+            <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+            <span>{greska}</span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

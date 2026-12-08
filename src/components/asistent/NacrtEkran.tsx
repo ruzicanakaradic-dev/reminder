@@ -268,10 +268,21 @@ function StatusOznaka({ status }: { status: StatusNacrta }) {
   return <span className="chip status-primljena">{naziv}</span>;
 }
 
-// Poruka za kupca posle odluke. Dok kanal ka kupcu ne postoji (Instagram stiže
-// kasnije), tekst se samo prikazuje i može da se kopira.
+// Poruka za kupca posle odluke. Na Instagramu se šalje sama; ako nije mogla da
+// se pošalje, ekran kaže zašto i tekst može da se kopira i pošalje ručno.
+const OPIS_ISPORUKE: Record<Isporuka, string> = {
+  test_chat: "Upisana je u test chat, kao da je stigla kupcu.",
+  poslato: "Poslata je kupcu u Instagram poruke.",
+  prozor:
+    "NIJE poslata: prošlo je više od 24 sata od poslednje poruke kupca, pa Instagram ne dozvoljava slanje iz aplikacije. Kopiraj je i pošalji ručno u Instagramu.",
+  nema_veze: "NIJE poslata: Instagram nalog nije povezan (ili je veza istekla). Kopiraj je i pošalji ručno u Instagramu.",
+  nije_poslato: "NIJE poslata: slanje preko Instagrama nije uspelo. Kopiraj je i pošalji ručno u Instagramu.",
+  ceka_kanal: "Ovaj razgovor nema vezu ka kupcu. Kopiraj poruku i pošalji je ručno.",
+};
+
 function PorukaKupcu({ tekst, isporuka }: { tekst: string; isporuka: Isporuka }) {
   const [kopirano, setKopirano] = useState(false);
+  const neposlata = isporuka !== "poslato" && isporuka !== "test_chat";
   async function kopiraj() {
     try {
       await navigator.clipboard.writeText(tekst);
@@ -288,10 +299,13 @@ function PorukaKupcu({ tekst, isporuka }: { tekst: string; isporuka: Isporuka })
         {tekst}
       </div>
       <div className="flex items-center justify-between gap-3 mt-2">
-        <p className="text-xs text-muted">
-          {isporuka === "test_chat"
-            ? "Upisana je u test chat, kao da je stigla kupcu."
-            : "Biće poslata kupcu kad se asistent poveže sa Instagramom. Do tada je možeš kopirati i poslati ručno."}
+        <p
+          className={`text-xs ${neposlata ? "font-bold flex items-start gap-1.5" : "text-muted"}`}
+          style={neposlata ? { color: "var(--brand)" } : undefined}
+          role={neposlata ? "alert" : undefined}
+        >
+          {neposlata && <AlertTriangle size={14} className="mt-px shrink-0" />}
+          <span>{OPIS_ISPORUKE[isporuka]}</span>
         </p>
         <button type="button" onClick={kopiraj} className="btn btn-secondary text-sm shrink-0">
           {kopirano ? <Check size={16} /> : <Copy size={16} />} {kopirano ? "Kopirano" : "Kopiraj"}

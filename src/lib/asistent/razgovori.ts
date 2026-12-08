@@ -1,0 +1,167 @@
+import "server-only";
+import { ClientResponseError } from "pocketbase";
+import { KorisnickaGreska } from "@/lib/greske";
+import { pbUser, pbUserVerified } from "@/lib/pb/server";
+import type { Poruka, Razgovor, RezimRazgovora } from "@/lib/asistent/tipovi";
+import { izmeniRazgovor, porukaIzZapisa, razgovorIzZapisa, upisiPoruku, type Rec } from "@/lib/asistent/db";
+import { igStanje, posaljiKupcu, type IgStanje } from "@/lib/asistent/kanali/instagram";
+import { prozorOtvoren, rezimPosleRucnePoruke } from "@/lib/asistent/kanali/instagram-pravila";
+import { MAX_PORUKA_KUPCU } from "@/lib/asistent/nacrt-pravila";
+
+// Tab „Razgovori“ (docs/asistent-spec.md §6, F4): razgovori sa kupcima na
+// Instagramu, prepiska, Preuzmi / Vrati asistentu i ručni odgovor.
+//
+// ČITANJE ide sa tokenom prijavljene korisnice (pbUser): izolaciju garantuju
+// PocketBase pravila, pa tuđ razgovor za nju ne postoji. Razgovor i poruke sme
+// samo da čita; režim i nove poruke upisuje `db.ts` (superuser), i to tek sa
+// `userId` proverenim kod PocketBase-a (pbUserVerified).
+
+const NAJVISE_RAZGOVORA = 60;
+const PORUKA_ZA_PREGLED = 300; // iz njih se vadi poslednja poruka svakog razgovora
+const PORUKA_U_PREPISCI = 80;
+
+export type RazgovorUListi = {
+  razgovor: Razgovor;
+  poslednja: Pick<Poruka, "smer" | "tekst" | "created_at"> & { slika: boolean } | null;
+  prozorOtvoren: boolean;
+  nacrtId: string | null; // nacrt ovog razgovora koji čeka potvrdu
+};
+
+// Razgovori sa Instagrama, najskoriji prvi. Test chat ima svoj ekran i ovde se ne vidi.
+export async function listaRazgovora(): Promise<RazgovorUListi[]> {
+  const { pb } = await pbUser();
+  const [razgovori, poruke, nacrti] = await Promise.all([
+    pb.collection("razgovori").getList(1, NAJVISE_RAZGOVORA, { filter: 'kanal = "instagram"', sort: "-poslednja_kupac,-created", skipTotal: true }),
+    pb.collection("poruke").getList(1, PORUKA_ZA_PREGLED, {
+      filter: 'smer != "sistem" && razgovor.kanal = "instagram"',
+      sort: "-created",
+      fields: "id,razgovor,smer,tekst,prilozi,created",
+      skipTotal: true,
+    }),
+    pb.collection("nacrti_porudzbina").getList(1, 100, { filter: 'status = "na_cekanju"', fields: "id,razgovor", sort: "-created", skipTotal: true }),
+  ]);
+  const poslednje = new Map<string, Poruka>();
+  for (const r of poruke.items as Rec[]) {
+    const p = porukaIzZapisa(r);
+    if (!poslednje.has(p.razgovor_id)) poslednje.set(p.razgovor_id, p);
+  }
+  const nacrtPoRazgovoru = new Map<string, string>();
+  for (const n of nacrti.items as Rec[]) {
+    const rid = String(n.razgovor ?? "");
+    if (rid && !nacrtPoRazgovoru.has(rid)) nacrtPoRazgovoru.set(rid, n.id);
+  }
+  const sada = new Date();
+  return (razgovori.items as Rec[]).map((r) => {
+    const razgovor = razgovorIzZapisa(r);
+    const p = poslednje.get(razgovor.id);
+    return {
+      razgovor,
+      poslednja: p ? { smer: p.smer, tekst: p.tekst, created_at: p.created_at, slika: p.prilozi.length > 0 } : null,
+      prozorOtvoren: prozorOtvoren(razgovor.prozor_do, sada),
+      nacrtId: nacrtPoRazgovoru.get(razgovor.id) ?? null,
+    };
+  });
+}
+
+async function svojRazgovor(id: string): Promise<{ razgovor: Razgovor; pb: Awaited<ReturnType<typeof pbUser>>["pb"] } | null> {
+  if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(id)) return null;
+  const { pb } = await pbUser();
+  try {
+    return { razgovor: razgovorIzZapisa((await pb.collection("razgovori").getOne(id)) as Rec), pb };
+  } catch (e) {
+    // tuđ ili nepostojeći razgovor: PocketBase pravila vraćaju 404 u oba slučaja
+    if (e instanceof ClientResponseError && e.status === 404) return null;
+    throw e;
+  }
+}
+
+export type RazgovorDetalj = {
+  razgovor: Razgovor;
+  poruke: Poruka[];
+  prozorOtvoren: boolean;
+  nacrtId: string | null;
+};
+
+export async function ucitajRazgovor(id: string): Promise<RazgovorDetalj | null> {
+  const z = await svojRazgovor(id);
+  if (!z || z.razgovor.kanal !== "instagram") return null;
+  const [poruke, nacrti] = await Promise.all([
+    z.pb.collection("poruke").getList(1, PORUKA_U_PREPISCI, { filter: z.pb.filter("razgovor = {:rid}", { rid: id }), sort: "-created", skipTotal: true }),
+    z.pb.collection("nacrti_porudzbina").getList(1, 1, {
+      filter: z.pb.filter('razgovor = {:rid} && status = "na_cekanju"', { rid: id }),
+      fields: "id",
+      sort: "-created",
+      skipTotal: true,
+    }),
+  ]);
+  return {
+    razgovor: z.razgovor,
+    poruke: (poruke.items as Rec[]).map(porukaIzZapisa).reverse(),
+    prozorOtvoren: prozorOtvoren(z.razgovor.prozor_do),
+    nacrtId: (nacrti.items[0] as Rec | undefined)?.id ?? null,
+  };
+}
+
+async function proverena(): Promise<string> {
+  const ctx = await pbUserVerified();
+  if (!ctx) throw new KorisnickaGreska("Prijava je istekla. Prijavi se ponovo.");
+  return ctx.userId;
+}
+
+const BELESKE: Record<RezimRazgovora, string> = {
+  ruzica: "Razgovor je preuzet. Asistent više ne odgovara u njemu.",
+  bot: "Razgovor je vraćen asistentu.",
+  pauza: "Razgovor je pauziran. Asistent u njemu ne odgovara.",
+};
+
+// Preuzmi (ruzica) / Vrati asistentu (bot) / Pauza — trajno, dok se ne promeni.
+export async function postaviRezim(razgovorId: string, rezim: RezimRazgovora): Promise<RezimRazgovora> {
+  if (rezim !== "ruzica" && rezim !== "bot" && rezim !== "pauza") throw new KorisnickaGreska("Nepoznat režim razgovora.");
+  const z = await svojRazgovor(razgovorId);
+  if (!z) throw new KorisnickaGreska("Razgovor nije pronađen.");
+  const userId = await proverena();
+  await izmeniRazgovor(userId, z.razgovor.id, { rezim, rezim_do: null });
+  await upisiPoruku(userId, z.razgovor.id, { smer: "sistem", tekst: BELESKE[rezim] });
+  return rezim;
+}
+
+export type IshodOdgovora = { poruka: Poruka; rezim: RezimRazgovora };
+
+// Ručni odgovor kupcu iz aplikacije. Šalje se samo dok je prozor od 24 h
+// otvoren. Kao i kad piše iz Instagrama: asistent posle toga ćuti do kraja dana.
+export async function odgovoriKupcu(razgovorId: string, tekstUnos: unknown): Promise<IshodOdgovora> {
+  const tekst = typeof tekstUnos === "string" ? tekstUnos.trim() : "";
+  if (!tekst) throw new KorisnickaGreska("Poruka je prazna.");
+  if (tekst.length > MAX_PORUKA_KUPCU) throw new KorisnickaGreska(`Poruka je predugačka (najviše ${MAX_PORUKA_KUPCU} znakova).`);
+  const z = await svojRazgovor(razgovorId);
+  if (!z || z.razgovor.kanal !== "instagram") throw new KorisnickaGreska("Razgovor nije pronađen.");
+  const userId = await proverena();
+  const s = await posaljiKupcu(userId, z.razgovor, tekst);
+  if (!s.poslato) {
+    throw new KorisnickaGreska(
+      s.razlog === "prozor"
+        ? "Prošlo je više od 24 sata od poslednje poruke kupca, pa Instagram ne dozvoljava slanje iz aplikacije. Odgovori ručno u Instagramu."
+        : s.razlog === "nema_veze"
+          ? "Instagram nalog nije povezan (ili je veza istekla). Poveži ga u podešavanjima asistenta ili odgovori ručno u Instagramu."
+          : "Poruka nije poslata. Pokušaj ponovo ili odgovori ručno u Instagramu."
+    );
+  }
+  const poruka = await upisiPoruku(userId, z.razgovor.id, { smer: "ruzica", tekst, mid: s.mid || undefined });
+  const izmene = rezimPosleRucnePoruke(z.razgovor);
+  if (izmene) await izmeniRazgovor(userId, z.razgovor.id, izmene);
+  return { poruka, rezim: izmene?.rezim ?? z.razgovor.rezim };
+}
+
+// ── Veza sa Instagramom (tab Podešavanja) ──────────────────────────
+
+const NEPOVEZAN: IgStanje = { povezan: false, ig_username: null, token_istice: null, webhook_aktivan: false, podesen: false, istekao: false };
+
+// Status veze prijavljene korisnice. Ekran dobija samo ovo — nikad token.
+export async function stanjeIgVeze(): Promise<IgStanje> {
+  try {
+    const ctx = await pbUserVerified();
+    return ctx ? await igStanje(ctx.userId) : NEPOVEZAN;
+  } catch {
+    return NEPOVEZAN;
+  }
+}

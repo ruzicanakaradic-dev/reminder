@@ -457,6 +457,7 @@ nacrti_porudzbina = collection(C_NACRTI, "nacrti_porudzbina", [
     number("okvirna_cena", min_val=0),
     relation("order", C_ORDERS),  # popunjeno posle potvrde
     text("razlog_odbijanja", max_len=2000),
+    boolean("podsetnik_poslat"),  # F4: vlasnica je dobila podsetnik da nacrt čeka > 24 h (cron)
 ], [
     "CREATE INDEX `idx_nacrti_user_status` ON `nacrti_porudzbina` (`user`, `status`)",
     "CREATE INDEX `idx_nacrti_razgovor` ON `nacrti_porudzbina` (`razgovor`)",

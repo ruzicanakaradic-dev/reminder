@@ -98,8 +98,9 @@ po korisnici u `app_settings`, UI na stranici Podešavanja (`TransportSettings`)
 ## AI asistent (u izradi — `docs/asistent-spec.md`)
 Asistent odgovara kupcima u Instagram DM-u i pravi NACRT porudžbine; potvrđuje samo vlasnica.
 Radi se po fazama F1–F5 iz spec-a. Urađeno: **F1 (šema + podešavanja)**, **F2 (mozak + test chat + eval)**,
-**F3 (nacrti i potvrda)**.
-Odstupanja od spec-a su u dodacima na kraju spec-a („odluke iz F1/F2/F3“) — pročitaj ih pre sledeće faze.
+**F3 (nacrti i potvrda)**, **F4 (Instagram)**. Ostaje F5 (puštanje: Live mode, App Review).
+Odstupanja od spec-a su u dodacima na kraju spec-a („odluke iz F1/F2/F3/F4“) — pročitaj ih pre sledeće faze.
+Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
 - Kolekcije: `asistent_podesavanja` (jedan red po korisnici), `ig_veze` (samo superuser),
   `razgovori`, `poruke`, `nacrti_porudzbina`. Na produkciju su uvezene 7. dec 2026.
 - **Dozvola:** red u `asistent_podesavanja` pravi samo superuser (seed/admin). Ko ima red, sme da
@@ -116,7 +117,12 @@ Odstupanja od spec-a su u dodacima na kraju spec-a („odluke iz F1/F2/F3“) �
   - `nacrt-pravila.ts` (ČISTA pravila ekrana nacrta: šta od forme ulazi u porudžbinu, šabloni poruka,
     razlozi odbijanja, predlog datuma), `nacrti.ts` (lista, potvrda, odbijanje, preuzimanje — sa tokenom
     korisnice, `pbUser()`), `obavestenja.ts` (push vlasnici),
-  - `kanali/web.ts` (test chat; Instagram dolazi u F4).
+  - `kanali/web.ts` (test chat),
+  - `kanali/instagram-pravila.ts` (ČISTO: potpis webhooka, čitanje webhook poruke, echo, prozor 24 h, deljenje
+    poruke na 1000 bajtova, OAuth `state`), `kanali/instagram.ts` (mreža: OAuth, Send API, veza, obnova tokena —
+    token nikad u log/odgovor), `kanali/instagram-prijem.ts` (webhook događaj → poruka → `obradiRazgovor`),
+  - `razgovori.ts` (tab Razgovori: lista, prepiska, režim, ručni odgovor — čitanje sa `pbUser()`),
+  - `odrzavanje-pravila.ts` (ČISTO: token, follow-up, istek nacrta, podsetnik) i `odrzavanje.ts` (cron posao).
 - Server je autoritet: model ne računa cene i ne vidi bazu; slobodan tekst kupca ne ulazi u
   sistemski prompt. Statični prompt ne pominje ni biznis ni ime vlasnice (ime ide kroz `dodatna_pravila`).
 - Brojač troška (`potroseno_usd`, `potroseno_mesec`) piše samo server: PB pravila odbijaju
@@ -128,18 +134,30 @@ Odstupanja od spec-a su u dodacima na kraju spec-a („odluke iz F1/F2/F3“) �
   je ona poslala sa forme, kroz `unosZaPotvrdu()`: samo poznata polja porudžbine, bez `id`-ja, pa
   `za_odluku`/`prilozi`/`test` ne mogu da uđu. Razgovor i poruke korisnica samo čita; beleške i režim
   razgovora upisuje `db.ts` sa `userId` iz `pbUserVerified()`.
-- **Poruke kupcu se još ne šalju** (nema kanala do F4): ekran ih prikaže za kopiranje. Mesto za slanje
-  je `posleOdluke()` u `nacrti.ts`. U test chatu se poruka vlasnice upisuje u prepisku.
-- Ekrani: `/asistent` (tabovi „Na čekanju“ i „Podešavanja“), `/asistent/nacrt/[id]` (`NacrtEkran`:
-  prepiska + `OrderForm` + Potvrdi/Odbij/Preuzmi), `/asistent/test` (proba, `TestChat`), API
-  `/api/asistent/test` (`pbUserVerified()` + provera reda).
+- **Poruke kupcu** (potvrda/odbijanje) šalje `posleOdluke()` u `nacrti.ts`: na Instagramu stvarno, ako je
+  prozor od 24 h otvoren; inače ekran kaže zašto nije poslato i nudi tekst za kopiranje (`Isporuka`).
+  Neuspelo slanje nikad ne obara potvrdu. U test chatu se poruka vlasnice upisuje u prepisku.
+- **Instagram (F4):** webhook `/api/asistent/instagram/webhook` (GET verify token; POST potpis sirovog tela →
+  200 odmah → obrada u `after()`), OAuth `/api/asistent/instagram/connect` → `/callback` (samo `pbUserVerified()`,
+  `state` vezan za korisnicu + httpOnly kolačić). Korisnica se nalazi SAMO preko `ig_veze` po `entry.id`
+  (`vezaPoIgNalogu()` — jedan od dva upita koji namerno ne idu kroz `zaKorisnicu()`; drugi je
+  `korisniceSaAsistentom()` za cron). Echo sa tuđim `mid` = vlasnica piše ručno → `rezim = ruzica` do kraja dana.
+- **Cron asistenta:** `/api/cron/asistent` (samo `Authorization: Bearer CRON_SECRET`; bez tajne zatvoren), zove ga
+  GitHub Actions na 30 min: obnova IG tokena (< 10 dana), jedan follow-up po razgovoru (09–21 h), podsetnik za
+  nacrt > 24 h (`nacrti_porudzbina.podsetnik_poslat`), istek nacrta, brisanje poruka starijih od 180 dana.
+- Ekrani: `/asistent` (tabovi „Na čekanju“, „Razgovori“ i „Podešavanja“ sa karticom `InstagramVeza`),
+  `/asistent/nacrt/[id]` (`NacrtEkran`: prepiska + `OrderForm` + Potvrdi/Odbij/Preuzmi),
+  `/asistent/razgovor/[id]` (`RazgovorEkran`: prepiska, Preuzmi/Vrati/Pauziraj, ručni odgovor),
+  `/asistent/test` (proba, `TestChat`), API `/api/asistent/test` (`pbUserVerified()` + provera reda).
 - Ulaz: stavka „Asistent“ sa bedžom u bočnoj navigaciji, na telefonu dugme u gornjoj traci
   (`AsistentNav`), i kartica na `/podesavanja` — sve samo za korisnicu sa redom.
 - **„Danas“**: sekcija „Porudžbine iz poruka“ na vrhu (`AsistentNaDanas`) — nacrti koji čekaju potvrdu
   (sa `za_odluku`) i porudžbine iz nacrta koje su potvrđene a nisu isporučene. `pregledAsistenta()`
   nikad ne baca, pa početna radi i bez asistenta. Test nacrti se vide sa oznakom TEST, ali se ne broje.
 - Env: `ANTHROPIC_API_KEY` (obavezan za model; čita se samo on), `ASISTENT_MODEL`
-  (podrazumevano `claude-haiku-5-5`), opciono `ASISTENT_EFFORT`.
+  (podrazumevano `claude-haiku-5-5`), opciono `ASISTENT_EFFORT`. Instagram: `META_IG_APP_ID`,
+  `META_IG_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `ASISTENT_PUBLIC_URL` (redirect URI i webhook URL;
+  povezivanje radi samo na tom domenu), opciono `META_APP_SECRET` (druga tajna za potpis webhooka).
 - `npm test` — unit testovi (`node --test`, fajlovi `*.test.ts`). `npm run asistent:eval` — 18 scenarija
   kroz pravi model (troši kredit; traži `ASISTENT_EVAL_EMAIL`), piše `docs/asistent-eval-izvestaj.md`;
   `-- --spisak` samo osvežava `docs/asistent-scenariji.md`.

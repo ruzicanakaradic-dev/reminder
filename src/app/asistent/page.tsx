@@ -8,14 +8,22 @@ import { SetupNotice } from "@/components/SetupNotice";
 import { EmptyState, PageHeader } from "@/components/ui";
 import { PodesavanjaForma } from "@/components/asistent/PodesavanjaForma";
 import { NacrtKartica } from "@/components/asistent/NacrtKartica";
+import { RazgovorKartica } from "@/components/asistent/RazgovorKartica";
+import { InstagramVeza } from "@/components/asistent/InstagramVeza";
+import { listaRazgovora, stanjeIgVeze } from "@/lib/asistent/razgovori";
 
 export const dynamic = "force-dynamic";
 
-// Asistent za poruke: tab „Na čekanju“ (nacrti koje treba potvrditi ili odbiti)
-// i tab „Podešavanja“. Tab „Razgovori“ dolazi sa Instagramom (F4).
-export default async function AsistentPage({ searchParams }: { searchParams: Promise<{ tab?: string | string[] }> }) {
+const TABOVI = ["cekanje", "razgovori", "podesavanja"] as const;
+type Tab = (typeof TABOVI)[number];
+
+// Asistent za poruke: tab „Na čekanju“ (nacrti koje treba potvrditi ili odbiti),
+// tab „Razgovori“ (prepiske sa Instagrama) i tab „Podešavanja“.
+export default async function AsistentPage({ searchParams }: { searchParams: Promise<{ tab?: string | string[]; ig?: string | string[] }> }) {
   if (!pocketbaseConfigured()) return <SetupNotice />;
-  const tab = (await searchParams).tab === "podesavanja" ? "podesavanja" : "cekanje";
+  const upit = await searchParams;
+  const tab: Tab = TABOVI.find((t) => t === upit.tab) ?? "cekanje";
+  const igIshod = typeof upit.ig === "string" ? upit.ig : null;
   const { podesavanja, postoji, semaSpremna } = await ucitajAsistentPodesavanja();
 
   if (!semaSpremna) {
@@ -43,7 +51,11 @@ export default async function AsistentPage({ searchParams }: { searchParams: Pro
     );
   }
 
-  const nacrti = await nacrtiNaCekanju();
+  const [nacrti, razgovori, ig] = await Promise.all([
+    nacrtiNaCekanju(),
+    tab === "razgovori" ? listaRazgovora() : [],
+    tab === "cekanje" ? null : stanjeIgVeze(),
+  ]);
   const pravih = nacrti.filter((z) => !z.test).length;
 
   return (
@@ -62,13 +74,50 @@ export default async function AsistentPage({ searchParams }: { searchParams: Pro
         <Link href="/asistent" className={`seg-opt ${tab === "cekanje" ? "active" : ""}`} aria-current={tab === "cekanje" ? "page" : undefined}>
           Na čekanju{pravih > 0 ? ` (${pravih})` : ""}
         </Link>
+        <Link href="/asistent?tab=razgovori" className={`seg-opt ${tab === "razgovori" ? "active" : ""}`} aria-current={tab === "razgovori" ? "page" : undefined}>
+          Razgovori
+        </Link>
         <Link href="/asistent?tab=podesavanja" className={`seg-opt ${tab === "podesavanja" ? "active" : ""}`} aria-current={tab === "podesavanja" ? "page" : undefined}>
           Podešavanja
         </Link>
       </nav>
 
       {tab === "podesavanja" ? (
-        <PodesavanjaForma pocetno={podesavanja} potroseno={potrosenoOvogMeseca(podesavanja)} />
+        <div className="space-y-5">
+          {ig && (
+            <InstagramVeza
+              ishod={igIshod}
+              veza={{
+                podesen: ig.podesen,
+                povezan: ig.povezan,
+                ig_username: ig.ig_username,
+                token_istice: ig.token_istice ? ig.token_istice.slice(0, 10) : null,
+                istekao: ig.istekao,
+                webhook_aktivan: ig.webhook_aktivan,
+              }}
+            />
+          )}
+          <PodesavanjaForma pocetno={podesavanja} potroseno={potrosenoOvogMeseca(podesavanja)} />
+        </div>
+      ) : tab === "razgovori" ? (
+        razgovori.length === 0 ? (
+          <EmptyState
+            emoji="💬"
+            title="Još nema razgovora"
+            hint={
+              ig?.povezan
+                ? "Kad kupac piše na Instagramu, razgovor se pojavljuje ovde."
+                : "Poveži Instagram nalog u podešavanjima, pa se razgovori sa kupcima pojavljuju ovde."
+            }
+            cta={ig?.povezan ? undefined : { href: "/asistent?tab=podesavanja", label: "Otvori podešavanja" }}
+          />
+        ) : (
+          <div className="grid grid-cols-1 min-[861px]:grid-cols-2 gap-3">
+            {razgovori.map((r) => (
+              <RazgovorKartica key={r.razgovor.id} stavka={r} />
+            ))}
+          </div>
+        )
       ) : nacrti.length === 0 ? (
         <EmptyState
           emoji="💬"

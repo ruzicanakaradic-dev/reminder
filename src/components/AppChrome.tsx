@@ -31,6 +31,7 @@ function titleFor(pathname: string): string {
   if (pathname.startsWith("/podesavanja")) return "Podešavanja";
   if (pathname.startsWith("/asistent/test")) return "Asistent · proba";
   if (pathname.startsWith("/asistent/nacrt")) return "Nacrt porudžbine";
+  if (pathname.startsWith("/asistent/razgovor")) return "Razgovor";
   if (pathname.startsWith("/asistent")) return "Asistent";
   return "Ružini kolači";
 }

@@ -1,0 +1,284 @@
+// ČISTA pravila Instagram kanala (docs/asistent-spec.md §5): potpis webhooka,
+// čitanje webhook poruke, odluka o echo-u, prozor za slanje, OAuth `state`.
+// Bez baze i bez mreže, pa je sve ovde pokriveno unit testovima
+// (`instagram-pravila.test.ts`). Mrežni deo je u `instagram.ts`.
+import { createHmac, timingSafeEqual } from "node:crypto";
+import type { Razgovor, RezimRazgovora, SmerPoruke } from "@/lib/asistent/tipovi";
+
+// ── Potpis webhooka ────────────────────────────────────────────────
+// Meta potpisuje SIROVO telo zahteva: zaglavlje X-Hub-Signature-256 je
+// "sha256=" + HMAC-SHA256(telo, app secret), heksadecimalno.
+
+export function potpisTela(sirovoTelo: string, tajna: string): string {
+  return "sha256=" + createHmac("sha256", tajna).update(sirovoTelo, "utf8").digest("hex");
+}
+
+// Tačno ako potpis odgovara BAR jednoj od zadatih tajni. Poređenje je
+// vremenski bezbedno. Bez tajne ili bez zaglavlja → netačno.
+export function proveriPotpis(sirovoTelo: string, zaglavlje: string | null | undefined, tajne: (string | null | undefined)[]): boolean {
+  if (typeof zaglavlje !== "string" || !/^sha256=[0-9a-f]{64}$/i.test(zaglavlje.trim())) return false;
+  const dobijen = Buffer.from(zaglavlje.trim().toLowerCase(), "utf8");
+  let ispravan = false;
+  for (const tajna of tajne) {
+    if (!tajna) continue;
+    const ocekivan = Buffer.from(potpisTela(sirovoTelo, tajna), "utf8");
+    // bez ranog izlaska: uvek se uporede sve tajne
+    if (ocekivan.length === dobijen.length && timingSafeEqual(ocekivan, dobijen)) ispravan = true;
+  }
+  return ispravan;
+}
+
+// Vremenski bezbedno poređenje dva teksta (verify token, CRON_SECRET).
+export function istiTekst(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (typeof a !== "string" || typeof b !== "string" || !a || !b) return false;
+  const x = createHmac("sha256", "poredjenje").update(a, "utf8").digest();
+  const y = createHmac("sha256", "poredjenje").update(b, "utf8").digest();
+  return timingSafeEqual(x, y);
+}
+
+// ── Čitanje webhook poruke ─────────────────────────────────────────
+// Oblik (Instagram API with Instagram Login, object = "instagram"):
+//   { object, entry: [{ id: <IG nalog biznisa>, time, messaging: [{
+//       sender: {id}, recipient: {id}, timestamp,
+//       message: { mid, text?, attachments?: [{type, payload: {url}}],
+//                  is_echo?, is_deleted?, is_unsupported?, is_self?, referral? } }] }] }
+// Za poruku kupca: sender = kupac (IGSID), recipient = nalog biznisa.
+// Za echo (poruka poslata SA naloga biznisa): sender = nalog biznisa, recipient = kupac.
+
+export type WebhookDogadjaj = {
+  vrsta: "poruka" | "echo";
+  igNalog: string; // entry.id — po njemu se nalazi korisnica (ig_veze)
+  kupacId: string; // IGSID kupca
+  mid: string;
+  tekst: string;
+  slike: string[]; // URL-ovi slika koje je kupac poslao
+  drugiPrilozi: boolean; // glas, video, deljena objava… (asistent ih ne otvara)
+  oglas: boolean; // prva poruka posle klika na oglas (referral sa source = ADS)
+  vreme: number; // ms
+};
+
+const MAX_TEKST = 4000;
+const MAX_SLIKA = 10;
+const MAX_DOGADJAJA = 200;
+
+const obj = (v: unknown): Record<string, unknown> | null =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+const id = (v: unknown): string => (typeof v === "string" || typeof v === "number" ? String(v).trim().slice(0, 100) : "");
+const jeHttps = (u: unknown): u is string => typeof u === "string" && /^https:\/\//i.test(u) && u.length <= 2000;
+
+// Vraća samo događaje koje asistent obrađuje: poruke kupca i echo poruke.
+// Sve ostalo (pročitano, reakcije, obrisane poruke, postback…) se preskače.
+// Nikad ne baca: neočekivan oblik → prazan spisak.
+export function parsirajWebhook(telo: unknown): WebhookDogadjaj[] {
+  const koren = obj(telo);
+  if (!koren || koren.object !== "instagram" || !Array.isArray(koren.entry)) return [];
+  const dogadjaji: WebhookDogadjaj[] = [];
+  for (const e of koren.entry) {
+    const entry = obj(e);
+    const igNalog = id(entry?.id);
+    if (!entry || !igNalog || !Array.isArray(entry.messaging)) continue;
+    for (const m of entry.messaging) {
+      if (dogadjaji.length >= MAX_DOGADJAJA) return dogadjaji;
+      const stavka = obj(m);
+      const poruka = obj(stavka?.message);
+      if (!stavka || !poruka) continue;
+      const mid = id(poruka.mid);
+      const posiljalac = id(obj(stavka.sender)?.id);
+      const primalac = id(obj(stavka.recipient)?.id);
+      if (!mid || !posiljalac || !primalac) continue;
+      if (poruka.is_deleted === true) continue;
+      const echo = poruka.is_echo === true;
+      // is_self = poruka naloga samom sebi (proba iz Meta panela); nije kupac
+      if (!echo && (poruka.is_self === true || posiljalac === igNalog)) continue;
+      const kupacId = echo ? primalac : posiljalac;
+      if (!kupacId || kupacId === igNalog) continue;
+
+      const slike: string[] = [];
+      let drugiPrilozi = poruka.is_unsupported === true;
+      for (const a of Array.isArray(poruka.attachments) ? poruka.attachments : []) {
+        const prilog = obj(a);
+        const url = obj(prilog?.payload)?.url;
+        if (prilog?.type === "image" && jeHttps(url)) {
+          if (slike.length < MAX_SLIKA) slike.push(url);
+        } else drugiPrilozi = true;
+      }
+      const tekst = typeof poruka.text === "string" ? poruka.text.trim().slice(0, MAX_TEKST) : "";
+      if (!tekst && slike.length === 0 && !drugiPrilozi) continue;
+      const referral = obj(poruka.referral);
+      const vreme = typeof stavka.timestamp === "number" && stavka.timestamp > 0 ? stavka.timestamp : Date.now();
+      dogadjaji.push({
+        vrsta: echo ? "echo" : "poruka",
+        igNalog,
+        kupacId,
+        mid,
+        tekst,
+        slike,
+        drugiPrilozi,
+        oglas: !echo && String(referral?.source ?? "").toUpperCase() === "ADS",
+        vreme,
+      });
+    }
+  }
+  return dogadjaji;
+}
+
+// Šta model vidi umesto priloga koji nije slika (slike imaju svoju oznaku u prompt.ts).
+export const OZNAKA_DRUGOG_PRILOGA = "[Kupac je poslao sadržaj koji asistent ne može da otvori]";
+
+// Tekst kupčeve poruke kakav se upisuje u prepisku.
+export function tekstPorukeKupca(d: Pick<WebhookDogadjaj, "tekst" | "drugiPrilozi">): string {
+  if (!d.drugiPrilozi) return d.tekst;
+  return d.tekst ? `${d.tekst}\n${OZNAKA_DRUGOG_PRILOGA}` : OZNAKA_DRUGOG_PRILOGA;
+}
+
+// ── Echo: naša poruka ili je vlasnica pisala ručno? ─────────────────
+// Echo stiže za SVAKU poruku poslatu sa naloga biznisa — i za one koje je
+// poslala aplikacija. Naše poruke prepoznajemo po `mid`-u iz Send API odgovora.
+// Echo ume da stigne pre nego što je `mid` upisan u bazu (i duga poruka se
+// šalje u delovima), pa se poredi i tekst sa onim što je aplikacija upravo poslala.
+
+export const ECHO_PROZOR_TEKSTA_MS = 3 * 60_000;
+
+export type NedavnaPoruka = { smer: SmerPoruke; tekst: string; mid: string | null; vreme: number };
+
+const sabij = (t: string) => t.replace(/\s+/g, " ").trim();
+
+export function jeNasEcho(echo: { mid: string; tekst: string; vreme: number }, nedavne: NedavnaPoruka[]): boolean {
+  const tekst = sabij(echo.tekst);
+  for (const p of nedavne) {
+    if (p.smer !== "bot" && p.smer !== "ruzica") continue;
+    if (p.mid && p.mid === echo.mid) return true;
+    if (!tekst || Math.abs(echo.vreme - p.vreme) > ECHO_PROZOR_TEKSTA_MS) continue;
+    const nase = sabij(p.tekst);
+    // ceo tekst, ili jedan od delova duge poruke (delovi su dugi, pa slučajno poklapanje nije realno)
+    if (nase === tekst || (tekst.length >= 40 && nase.includes(tekst))) return true;
+  }
+  return false;
+}
+
+// Kraj današnjeg dana u Beogradu (23:59:59) kao trenutak.
+export function krajDanaBeograd(sada: Date = new Date()): Date {
+  const f = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Belgrade",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+  const d: Record<string, number> = {};
+  for (const deo of f.formatToParts(sada)) if (deo.type !== "literal") d[deo.type] = Number(deo.value);
+  const sat = d.hour === 24 ? 0 : d.hour;
+  const proteklo = sat * 3600 + d.minute * 60 + d.second; // sekundi od ponoći, po beogradskom satu
+  return new Date(Math.floor(sada.getTime() / 1000) * 1000 + (86_399 - proteklo) * 1000);
+}
+
+// Vlasnica je kupcu pisala ručno (iz Instagrama ili iz aplikacije): asistent
+// ćuti do kraja dana. Razgovor koji je već trajno preuzet ili pauziran se ne dira.
+export function rezimPosleRucnePoruke(
+  r: Pick<Razgovor, "rezim" | "rezim_do">,
+  sada: Date = new Date()
+): { rezim: RezimRazgovora; rezim_do: string } | null {
+  if (r.rezim === "pauza") return null;
+  if (r.rezim === "ruzica" && !r.rezim_do) return null;
+  return { rezim: "ruzica", rezim_do: krajDanaBeograd(sada).toISOString() };
+}
+
+// ── Prozor za slanje ───────────────────────────────────────────────
+// Kupcu smemo da pišemo 24 h od NJEGOVE poslednje poruke.
+
+export const PROZOR_MS = 24 * 3600_000;
+
+export function prozorDo(poslednjaKupac: Date | number): string {
+  return new Date(new Date(poslednjaKupac).getTime() + PROZOR_MS).toISOString();
+}
+
+export function prozorOtvoren(prozor_do: string | null | undefined, sada: Date = new Date()): boolean {
+  if (!prozor_do) return false;
+  const t = Date.parse(prozor_do.replace(" ", "T"));
+  return Number.isFinite(t) && t > sada.getTime();
+}
+
+// ── Dužina poruke ──────────────────────────────────────────────────
+// Send API prima tekst do 1000 BAJTOVA (UTF-8), ne znakova: ćirilica, kvačice
+// i emoji zauzimaju više. Duža poruka se deli na delove, po mogućstvu na
+// granici pasusa, rečenice ili reči.
+
+export const MAX_BAJTOVA_PORUKE = 1000;
+const bajtova = (t: string) => Buffer.byteLength(t, "utf8");
+
+export function podeliPoruku(tekst: string, max: number = MAX_BAJTOVA_PORUKE): string[] {
+  const delovi: string[] = [];
+  let ostatak = tekst.trim();
+  while (ostatak && bajtova(ostatak) > max) {
+    // najduži početak koji staje (po znakovima, ne po bajtovima — ne seče se emoji)
+    const znakovi = Array.from(ostatak);
+    let duzina = 0;
+    let zauzeto = 0;
+    while (duzina < znakovi.length && zauzeto + bajtova(znakovi[duzina]) <= max) zauzeto += bajtova(znakovi[duzina++]);
+    if (duzina === 0) break; // max manji od jednog znaka: nema smisla deliti
+    const komad = znakovi.slice(0, duzina).join("");
+    let rez = Math.max(komad.lastIndexOf("\n\n"), komad.lastIndexOf("\n"));
+    if (rez < komad.length * 0.4) rez = Math.max(komad.lastIndexOf(". "), komad.lastIndexOf("? "), komad.lastIndexOf("! ")) + 1;
+    if (rez < komad.length * 0.4) rez = komad.lastIndexOf(" ");
+    if (rez < komad.length * 0.4) rez = komad.length;
+    delovi.push(komad.slice(0, rez).trim());
+    ostatak = ostatak.slice(rez).trim();
+  }
+  if (ostatak) delovi.push(ostatak);
+  return delovi.filter(Boolean);
+}
+
+// ── OAuth `state` ──────────────────────────────────────────────────
+// state = <nonce>.<HMAC(nonce + korisnica)>. Nonce je i u httpOnly kolačiću
+// pregledača koji je pokrenuo povezivanje, pa callback prolazi samo ako ga je
+// pokrenula ISTA prijavljena korisnica iz ISTOG pregledača (zaštita od CSRF-a:
+// napadač ne može da joj podmetne svoj Instagram nalog).
+
+const NONCE = /^[A-Za-z0-9_-]{20,100}$/;
+
+function potpisStatea(nonce: string, userId: string, tajna: string): string {
+  return createHmac("sha256", tajna).update(`ig-oauth|${nonce}|${userId}`, "utf8").digest("base64url");
+}
+
+export function napraviState(nonce: string, userId: string, tajna: string): string {
+  if (!NONCE.test(nonce) || !userId || !tajna) throw new Error("state: nedostaje nonce, korisnica ili tajna");
+  return `${nonce}.${potpisStatea(nonce, userId, tajna)}`;
+}
+
+export function proveriState(
+  state: string | null | undefined,
+  u: { nonceIzKolacica: string | null | undefined; userId: string; tajna: string }
+): boolean {
+  if (typeof state !== "string" || !u.nonceIzKolacica || !u.userId || !u.tajna) return false;
+  const tacka = state.indexOf(".");
+  if (tacka < 1) return false;
+  const nonce = state.slice(0, tacka);
+  if (!NONCE.test(nonce) || !istiTekst(nonce, u.nonceIzKolacica)) return false;
+  return istiTekst(state.slice(tacka + 1), potpisStatea(nonce, u.userId, u.tajna));
+}
+
+// ── Odgovori Instagram API-ja ──────────────────────────────────────
+
+// Razmena koda vraća { data: [{ access_token, user_id, permissions }] }
+// (stariji oblik je bio bez omotača `data`); podržana su oba.
+export function tokenIzOdgovora(odgovor: unknown): { token: string; dozvole: string[] } | null {
+  const koren = obj(odgovor);
+  const prvi = Array.isArray(koren?.data) ? obj(koren.data[0]) : null;
+  const izvor = prvi ?? koren;
+  const token = typeof izvor?.access_token === "string" ? izvor.access_token : "";
+  if (!token) return null;
+  const d = izvor?.permissions;
+  const dozvole = (Array.isArray(d) ? d.map(String) : typeof d === "string" ? d.split(",") : []).map((x) => x.trim()).filter(Boolean);
+  return { token, dozvole };
+}
+
+export const DOZVOLA_PORUKE = "instagram_business_manage_messages";
+
+// Kada ističe dugotrajni token (odgovor nosi `expires_in` u sekundama; ~60 dana).
+export function istekTokena(expiresIn: unknown, sada: Date = new Date()): string {
+  const s = typeof expiresIn === "number" && expiresIn > 0 ? expiresIn : 60 * 86_400;
+  return new Date(sada.getTime() + s * 1000).toISOString();
+}
