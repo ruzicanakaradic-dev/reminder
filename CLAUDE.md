@@ -150,6 +150,10 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   je ona poslala sa forme, kroz `unosZaPotvrdu()`: samo poznata polja porudžbine, bez `id`-ja, pa
   `za_odluku`/`prilozi`/`test` ne mogu da uđu. Razgovor i poruke korisnica samo čita; beleške i režim
   razgovora upisuje `db.ts` sa `userId` iz `pbUserVerified()`.
+- **Neposlat odgovor:** kad Instagram odbije slanje, `posalji` vraća `{ neposlato }` (ne baca). Odgovor asistenta ostaje u
+  prepisci kao `bot` poruka sa oznakom u `greska` (`oznakaNeposlate`/`razlogNeposlate`, `tipovi.ts`), razgovor ide vlasnici
+  (`rezim = ruzica`) uz belešku i push, a model tu poruku ne dobija u istoriji. `vrstaOdbijanja` (`instagram-pravila.ts`)
+  čita kod i podkod greške; razlog `odbijeno` = ponovni pokušaj ne pomaže, odgovara se iz Instagrama.
 - **Poruke kupcu** (potvrda/odbijanje) šalje `posleOdluke()` u `nacrti.ts`: na Instagramu stvarno, ako je
   prozor od 24 h otvoren; inače ekran kaže zašto nije poslato i nudi tekst za kopiranje (`Isporuka`).
   Neuspelo slanje nikad ne obara potvrdu. U test chatu se poruka vlasnice upisuje u prepisku.

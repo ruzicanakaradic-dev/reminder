@@ -193,7 +193,9 @@ export async function odgovoriKupcu(razgovorId: string, tekstUnos: unknown): Pro
         ? "Prošlo je više od 24 sata od poslednje poruke kupca, pa Instagram ne dozvoljava slanje iz aplikacije. Odgovori ručno u Instagramu."
         : s.razlog === "nema_veze"
           ? "Instagram nalog nije povezan (ili je veza istekla). Poveži ga u podešavanjima asistenta ili odgovori ručno u Instagramu."
-          : "Poruka nije poslata. Pokušaj ponovo ili odgovori ručno u Instagramu."
+          : s.razlog === "odbijeno"
+            ? `Poruka nije poslata: ${s.opis}. Zato ne može ni odavde; odgovori kupcu iz Instagrama (poruka kupca koji te ne prati je u Zahtevima).`
+            : "Poruka nije poslata. Pokušaj ponovo ili odgovori ručno u Instagramu."
     );
   }
   const poruka = await upisiPoruku(userId, z.razgovor.id, { smer: "ruzica", tekst, mid: s.mid || undefined });

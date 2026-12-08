@@ -352,6 +352,31 @@ export function opisZaLog(delovi: unknown[], max = 200): string {
     .slice(0, max);
 }
 
+// Zašto je Instagram odbio slanje, po kodu i podkodu greške. Izvor: Metina tabela
+// kodova za poruke (developers.facebook.com/docs/messenger-platform/error-codes,
+// pročitano 8. dec 2026). Kod 200 bez poznatog podkoda je „Permission Error“:
+// aplikacija ne sme da piše tom kupcu (najčešće kupac nema ulogu u Meta
+// aplikaciji, a aplikacija još nema odobren pristup za sve kupce).
+export type VrstaOdbijanja = "token" | "prozor" | "bez_dozvole" | "nedostupan" | "pristup_iskljucen" | "ostalo";
+
+export function vrstaOdbijanja(kod: number | null, podkod: number | null): VrstaOdbijanja {
+  if (kod === 190) return "token";
+  if (kod === 10 && (podkod === 2534022 || podkod === 2018278 || podkod === 2018065)) return "prozor";
+  if ((kod === 200 && podkod === 1545041) || (kod === 10 && podkod === 2018108) || kod === 551) return "nedostupan";
+  if (kod === 200 && podkod === 2534041) return "pristup_iskljucen";
+  if (kod === 200) return "bez_dozvole";
+  return "ostalo";
+}
+
+// Rečenica za vlasnicu (beleška u razgovoru, obaveštenje, greška na ekranu).
+export const OPIS_ODBIJANJA: Record<Exclude<VrstaOdbijanja, "ostalo">, string> = {
+  token: "Instagram je odbio pristup: nalog treba ponovo povezati",
+  prozor: "prošlo je više od 24 h od poslednje poruke kupca",
+  bez_dozvole: "Instagram nije dozvolio slanje ovom kupcu",
+  nedostupan: "kupac trenutno ne može da prima poruke",
+  pristup_iskljucen: "na Instagram nalogu je isključen pristup porukama za aplikaciju",
+};
+
 // Kada ističe dugotrajni token (odgovor nosi `expires_in` u sekundama; ~60 dana).
 export function istekTokena(expiresIn: unknown, sada: Date = new Date()): string {
   const s = typeof expiresIn === "number" && expiresIn > 0 ? expiresIn : 60 * 86_400;

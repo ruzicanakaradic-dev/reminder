@@ -201,6 +201,22 @@ Posle scenarija 2 proveri ceo krug:
   teksta poruka).
 - „kod 190“ = Instagram je odbio token → u aplikaciji „Poveži ponovo“.
 
+### Kad Instagram odbije slanje („nije poslato kupcu“)
+
+Odgovor asistenta tada ostaje u razgovoru kao neposlat (isprekidan okvir, razlog, dugme „Kopiraj tekst“), razgovor se
+predaje vlasnici i stiže joj obaveštenje. U razlogu piše kod greške, a uz njega i podkod ako ga Instagram pošalje:
+
+| Kod | Šta znači | Šta uraditi |
+| --- | --- | --- |
+| `200` (bez podkoda ili `2018028`) | Aplikacija ne sme da piše kupcu koji nema ulogu u Meta aplikaciji dok dozvola za poruke ne prođe pregled | App Review za `instagram_business_manage_messages` (F5); do tada se pravim kupcima odgovara iz Instagrama |
+| `200/1545041`, `10/2018108` | Kupac trenutno ne može da prima poruke | Odgovoriti iz Instagrama ili sačekati |
+| `200/2534041` | Na Instagram nalogu je isključen pristup porukama za aplikaciju | Ponovo povezati nalog |
+| `10/2534022`, `10/2018278` | Prošlo je 24 h od poslednje poruke kupca | Odgovoriti iz Instagrama |
+| `190` | Token ne važi | Ponovo povezati nalog |
+
+Poruka kupca koji ne prati nalog je u Instagramu u fascikli **Zahtevi (Requests)**. Kad aplikacija odgovori, razgovor
+prelazi u karticu **General (Opšte)**, ne u Primary.
+
 ## 12. Prekid veze
 
 Asistent → Podešavanja → Instagram → **Prekini vezu**. Asistent posle toga ne prima ni ne šalje poruke;

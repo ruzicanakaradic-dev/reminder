@@ -10,7 +10,7 @@
 // korisnicu. Ime vlasnice (ako želi da je asistent pominje po imenu) piše u
 // njenim „dodatnim pravilima“.
 
-import { NAZIV_JEDINICE, OZNAKA_JEDINICE, type AsistentPodesavanja, type KatalogStavka, type Poruka } from "@/lib/asistent/tipovi";
+import { NAZIV_JEDINICE, OZNAKA_JEDINICE, razlogNeposlate, type AsistentPodesavanja, type KatalogStavka, type Poruka } from "@/lib/asistent/tipovi";
 import { mozeBitiSlika, OZNAKA_SLIKE, oznakaPriloga, type SlikaZaModel } from "@/lib/asistent/prilozi";
 import {
   danasBeograd,
@@ -209,7 +209,7 @@ export type DeoPoruke =
   | { type: "image"; source: { type: "base64"; media_type: SlikaZaModel["media_type"]; data: string } };
 export type PorukaZaModel = { role: "user" | "assistant"; content: string | DeoPoruke[] };
 
-type PorukaIzPrepiske = Pick<Poruka, "smer" | "tekst" | "prilozi"> & Partial<Pick<Poruka, "drugi_prilozi">>;
+type PorukaIzPrepiske = Pick<Poruka, "smer" | "tekst" | "prilozi"> & Partial<Pick<Poruka, "drugi_prilozi" | "greska">>;
 
 const slikaZaModel = (s: SlikaZaModel): DeoPoruke => ({ type: "image", source: { type: "base64", media_type: s.media_type, data: s.data } });
 
@@ -249,6 +249,8 @@ export function porukeZaModel(poruke: PorukaIzPrepiske[], slike: ReadonlyMap<str
   const niz: { role: "user" | "assistant"; delovi: DeoPoruke[] }[] = [];
   for (const p of poruke) {
     if (p.smer === "sistem") continue;
+    // Odgovor koji kupac nije dobio (slanje odbijeno) nije deo razgovora koji je on video.
+    if (razlogNeposlate(p.greska)) continue;
     const role = p.smer === "kupac" ? "user" : "assistant";
     const delovi = deloviPoruke(p, slike);
     if (!delovi.length) continue;

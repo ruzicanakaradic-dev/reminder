@@ -11,7 +11,6 @@ import {
   type IzmeneRazgovora,
 } from "@/lib/asistent/db";
 import { obradiRazgovor } from "@/lib/asistent/mozak";
-import { obavesti } from "@/lib/asistent/obavestenja";
 import { posaljiKupcu, profilKupca } from "@/lib/asistent/kanali/instagram";
 import {
   jeNasEcho,
@@ -107,23 +106,13 @@ async function primiPoruku(veza: IgVeza, razgovor: Razgovor, d: WebhookDogadjaj)
   await izmeniRazgovor(userId, razgovor.id, izmene);
 
   return async () => {
-  // Ako slanje ne uspe, vlasnica to mora da sazna (jednom po poruci kupca).
-  let javljeno = false;
+  // Kad Instagram ne isporuči odgovor, mozak ga čuva kao neposlat, predaje
+  // razgovor vlasnici i javlja joj (obradiRazgovor); ovde se samo kaže zašto.
   const ishod = await obradiRazgovor(userId, razgovor.id, {
     porukaId: poruka.id,
     posalji: async (r, tekst) => {
       const s = await posaljiKupcu(userId, r, tekst, veza);
-      if (s.poslato) return { mid: s.mid || undefined };
-      if (!javljeno) {
-        javljeno = true;
-        await obavesti(userId, {
-          title: "Asistent nije mogao da pošalje odgovor",
-          body: `Kupac čeka odgovor u Instagramu. (${s.opis})`,
-          url: `/asistent/razgovor/${r.id}`,
-          tag: `asistent-slanje-${r.id}`,
-        });
-      }
-      throw new Error(`Instagram: ${s.opis}`);
+      return s.poslato ? { mid: s.mid || undefined } : { neposlato: s.opis };
     },
   });
   if (ishod.status === "greska") console.error(`[asistent/instagram] obrada poruke nije uspela: ${ishod.greska}`);

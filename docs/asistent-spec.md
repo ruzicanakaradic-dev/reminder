@@ -976,3 +976,35 @@ mora da ima 2 kg; uz druge proizvode može i manje (1 kg minjona + 0,5 kg sitnih
 - Zaglavlje kataloga u promptu: „najmanja količina (kad se poručuje samo taj proizvod)“. Isto objašnjenje stoji na
   ekranu podešavanja, iznad kataloga.
 - Eval scenario 22: 1 kg sitnih kolača + 1 kg minjona → nacrt sa oba proizvoda, bez priče o minimumu.
+
+## Dodatak: odgovor koji Instagram nije poslao (8. dec 2026)
+
+Prvi pravi kupac kome je asistent pokušao da odgovori: kupac je poručio 2 kg posnih kolača, asistent je sačuvao
+proizvod i napisao odgovor, a Instagram je slanje odbio („(kod 200): IGApiException — Permissions error“). U razgovoru
+nije ostalo ništa: ni odgovor asistenta, ni beleška zašto, pa je izgledalo kao da je asistent stao na pola. Ni ručni
+odgovor iz aplikacije nije prošao (ista greška), a vlasnica poruku kupca nije videla ni u Instagramu.
+
+**Šta je bilo pogrešno u kodu**
+- Neuspelo slanje je bilo izuzetak: `obradiRazgovor` je zbog njega išao u fallback, pokušao da pošalje zamensku
+  poruku (opet odbijeno) i odustao bez ikakvog upisa. Napisan odgovor je izgubljen.
+
+**Kako sada radi**
+- `posalji` u `OpcijeObrade` vraća `{ neposlato: razlog }` umesto da baca. Odgovor asistenta se upisuje u prepisku kao
+  poruka `bot` sa oznakom u polju `greska` (`oznakaNeposlate`, `razlogNeposlate` u `tipovi.ts`; bez novog polja u šemi).
+- Razgovor se predaje vlasnici (`rezim = ruzica`, trajno), da asistent ne troši model na odgovore koji ne stižu;
+  u prepisku ide beleška sa razlogom, a vlasnici push koji vodi pravo na taj razgovor.
+- Model neposlatu poruku ne dobija u istoriji (`porukeZaModel`): kupac je nije video.
+- Ekran razgovora prikazuje neposlat odgovor isprekidanim okvirom, sa razlogom i dugmetom „Kopiraj tekst“, i link
+  „Otvori profil kupca na Instagramu“. Ekran nacrta ima oznaku „nije poslato kupcu“.
+- Greška Instagrama nosi i podkod (`error_subcode`) i poruku za korisnika; `vrstaOdbijanja` (`instagram-pravila.ts`)
+  je po Metinoj tabeli kodova svrstava u: token, prozor, bez dozvole, kupac nedostupan, isključen pristup, ostalo.
+  Novi razlog neslanja `odbijeno` znači da ponovni pokušaj ne pomaže; ručni odgovor iz aplikacije tada kaže da se
+  odgovara iz Instagrama.
+
+**Šta kod ne može da reši**
+- Zašto je Instagram odbio baš ovog kupca nije utvrđeno: log je istekao (Vercel Hobby čuva 1 h), a podkod tada nije
+  beležen. Po Metinoj tabeli, kod 200 bez podkoda znači da aplikacija ne sme da piše korisnicima koji nemaju ulogu u
+  aplikaciji dok dozvola za poruke ne prođe pregled (App Review, F5). Drugi mogući uzroci imaju svoj podkod
+  (kupac trenutno ne prima poruke; na nalogu isključen pristup porukama) i sledeći put će pisati u belešci.
+- Poruka kupca koji ne prati nalog je u Instagramu u fascikli Zahtevi (Requests), ne u glavnom sandučetu. Kad
+  aplikacija odgovori, razgovor prelazi u karticu General (Opšte), ne u Primary.

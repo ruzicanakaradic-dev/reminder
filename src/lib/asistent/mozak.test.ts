@@ -2,7 +2,7 @@
 // odgovara, koliko poziv košta, i šta tačno model dobija. Bez baze i bez modela.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_ASISTENT_PODESAVANJA, type AsistentPodesavanja, type Prilog } from "@/lib/asistent/tipovi";
+import { DEFAULT_ASISTENT_PODESAVANJA, oznakaNeposlate, razlogNeposlate, type AsistentPodesavanja, type Prilog } from "@/lib/asistent/tipovi";
 import { blokBiznisa, blokDanas, OZNAKA_SLIKE, PRAVILA, porukeZaModel, sistemskiPrompt } from "@/lib/asistent/prompt";
 import { CENOVNIK, potrosnjaIzUsage, predjeniPragovi, stanjeBudzeta, trosakPoziva } from "@/lib/asistent/trosak";
 import { odlukaOObradi, proveriPrikupljeno, trenutak } from "@/lib/asistent/validacija";
@@ -122,6 +122,25 @@ test("porukeZaModel: uzastopne poruke kupca postaju jedna, sistemske se preskač
       { role: "user", content: "Super" },
     ]
   );
+});
+
+test("neposlat odgovor: oznaka u polju greska i razlog nazad", () => {
+  const oznaka = oznakaNeposlate("Instagram nije dozvolio slanje ovom kupcu (kod 200: Permissions error)");
+  assert.equal(razlogNeposlate(oznaka), "Instagram nije dozvolio slanje ovom kupcu (kod 200: Permissions error)");
+  // Obična greška modela (zamenska poruka JE poslata) nije neposlata poruka.
+  assert.equal(razlogNeposlate("model nije odgovorio na vreme"), null);
+  assert.equal(razlogNeposlate(null), null);
+  assert.equal(razlogNeposlate(""), null);
+});
+
+test("porukeZaModel: odgovor koji kupac nije dobio ne ulazi u razgovor za model", () => {
+  const neposlata = { ...poruka("bot", "Dobar dan! Za koji datum vam treba?"), greska: oznakaNeposlate("Instagram nije dozvolio slanje ovom kupcu") };
+  assert.deepEqual(porukeZaModel([poruka("kupac", "Treba mi 2 kg kolača"), neposlata, poruka("kupac", "Halo?")]), [
+    { role: "user", content: "Treba mi 2 kg kolača\nHalo?" },
+  ]);
+  // Zamenska poruka posle greške modela je poslata, pa ostaje.
+  const zamenska = { ...poruka("bot", "Javićemo vam se uskoro."), greska: "model nije odgovorio" };
+  assert.equal(porukeZaModel([poruka("kupac", "Zdravo"), zamenska, poruka("kupac", "Tu ste?")])?.length, 3);
 });
 
 test("porukeZaModel: razgovor mora početi kupcem i završiti se kupcem", () => {
