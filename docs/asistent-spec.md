@@ -253,7 +253,8 @@ Ružici sa greškom.
 - **Echo i preuzimanje razgovora:** svaku poruku koju POŠALJEMO upiši sa `mid` iz Send API odgovora. Kad stigne echo (`is_echo: true`):
   - `mid` je naš → ignoriši;
   - `mid` nije naš → Ružica je pisala ručno: upiši poruku (`smer = ruzica`), `rezim = ruzica`, `rezim_do` = kraj dana
-    (23:59 Europe/Belgrade). Bot ćuti u tom razgovoru.
+    (23:59 Europe/Belgrade). Bot ćuti u tom razgovoru. Od 9. dec 2026 rok se skraćuje kad kupac ponovo napiše: dodatak
+    „pauza posle ručnog odgovora“.
 - **Prozor:** `prozor_do = poslednja_kupac + 24h`. Ako webhook poruka nosi referral sa oglasa (Click-to-Direct), prozor može biti
   do 7 dana. Oblik referral payload-a proveriti u docs i u stvarnom webhooku pre nego što se osloni na to. Kad je prozor istekao,
   bot ne šalje ništa, a UI pokazuje „odgovori ručno u Instagramu“.
@@ -1034,3 +1035,46 @@ odgovor iz aplikacije nije prošao (ista greška), a vlasnica poruku kupca nije 
   (npr. „👍“ kao odgovor asistentu) ostaje poruka.
 - U log ide `[asistent/instagram] reakcija na priču, bez odgovora (…)` sa oblikom događaja, bez sadržaja. Ako lajk stiže
   u obliku koji ovo ne hvata (npr. samo `is_unsupported`, bez priče), iz loga se neće videti ovaj red, nego `prilozi: unsupported`.
+
+## Dodatak: pauza posle ručnog odgovora i nastavak posle 10 minuta (9. dec 2026)
+
+Menja pravilo iz §4 („`rezim = ruzica`, `rezim_do` = kraj dana“): asistent više ne ćuti do kraja dana, nego dok
+vlasnica odgovara. Šema baze se NE menja (koriste se postojeća polja `rezim` i `rezim_do`).
+
+**Šta se desilo**
+- Stigao je upit, asistent je odgovorio, vlasnica se nadovezala iz Instagrama, a asistent je odgovorio još jednom.
+- Dva uzroka. (1) Echo ručne poruke se prepoznaje tek posle provere koja traje do 7,5 s (čeka se da li je to echo
+  asistentove poruke), a asistent je „ko vodi razgovor“ proveravao samo jednom, pre poziva modela. (2) Upis jednog
+  događaja je pao (`događaj nije upisan`) i nije ponovljen, pa ručna poruka nije ni stigla u razgovor.
+- Echo ne nosi podatak ko je poslao poruku (dokumentovani su samo `mid`, `text`, `is_echo`), pa se ručna poruka ne može
+  prepoznati iz samog događaja.
+
+**Pravilo**
+- Ručna poruka vlasnice (iz Instagrama ili iz aplikacije) → `rezim = ruzica`, `rezim_do` = kraj dana, kao i do sada.
+- Sledeća poruka kupca u takvom razgovoru → `rezim_do` = vreme poruke + 10 minuta (`CEKANJE_VLASNICE_MS`,
+  `rokPoslePorukeKupca`). Asistent ćuti. Nove poruke kupca rok ne produžavaju.
+- Vlasnica odgovori u tom roku → `rezim_do` se vraća na kraj dana, odbrojavanje staje do sledeće poruke kupca.
+- Rok prođe bez njenog odgovora → asistent odgovara na poslednju poruku kupca i razgovor se vraća njemu (`rezim = bot`).
+- Trajno preuzet razgovor (`rezim_do = null`), pauza i razgovor koji je asistent sam predao (`predaj_vlasnici`) se ne
+  diraju: tu asistent ne nastavlja sam.
+
+**Provera pre slanja**
+- `obradiZakljucan` neposredno pre slanja ponovo čita razgovor i prepisku (`odgovorJeSuvisan`, `validacija.ts`). Ako
+  posle kupčeve poruke već stoji odgovor (vlasnica je pisala dok je model radio), ili je razgovor preuzet/pauziran a to
+  nije uradio asistent, odgovor se NE šalje i ne upisuje. Trošak modela se i dalje knjiži. U logu:
+  `[asistent] odgovor nije poslat: vlasnica se javila dok je asistent pisao`.
+- Upis događaja koji ne uspe ponavlja se jednom posle 1 s (`primiDogadjaj`); ponavljanje je bezbedno zbog `mid`.
+- Šta ostaje: ako vlasnica pošalje poruku u nekoliko sekundi pre nego što asistent pošalje svoju, njen echo još nije
+  prepoznat i kupac može da dobije oba odgovora. Razgovor posle toga prelazi njoj.
+
+**Tajmer**
+- Poziv na Vercelu ne sme da traje 10 minuta, pa se rok dočeka lancem kratkih poziva: `/api/asistent/nastavak`
+  (POST, samo `Authorization: Bearer CRON_SECRET`, bez tajne zatvorena) odgovori 200, u `after()` sačeka najviše 45 s
+  i pozove samu sebe (`planNastavka`: odustani / čekaj / obradi; najviše 30 koraka). Lanac pokreće webhook kad poruka
+  kupca postavi rok. Adresa je `ASISTENT_PUBLIC_URL`. Nema novih env promenljivih.
+- Lanac odustaje čim `rezim_do` više nije isti rok (vlasnica je odgovorila, preuzela trajno, pauzirala ili vratila
+  razgovor asistentu). Kad rok prođe, `nastaviRazgovor` zove `obradiRazgovor` za poslednju poruku kupca; važe sve
+  redovne provere (isključen, budžet, radno vreme).
+- Rezerva: cron (`odrzavanje.ts`, korak „nastavak“) nastavlja razgovore kojima je rok prošao, a kupac je pisao u
+  poslednjih sat vremena (najviše 2 po pozivu). Starije poruke asistent ne odgovara sam.
+- Ekran: bedž „Vodiš ti (asistent nastavlja u 19:24)“ i isti podatak u opisu razgovora (`vremeNastavka`).

@@ -124,6 +124,7 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   - `kanali/instagram-pravila.ts` (ČISTO: potpis webhooka, čitanje webhook poruke, echo, prozor 24 h, deljenje
     poruke na 1000 bajtova, OAuth `state`), `kanali/instagram.ts` (mreža: OAuth, Send API, veza, obnova tokena —
     token nikad u log/odgovor), `kanali/instagram-prijem.ts` (webhook događaj → poruka → `obradiRazgovor`),
+    `kanali/instagram-nastavak.ts` (tajmer: asistent nastavlja kad vlasnica ne odgovori u roku),
   - `razgovori.ts` (tab Razgovori: lista, prepiska, režim, ručni odgovor, „Napravi nacrt“ iz prikupljenog —
     čitanje sa `pbUser()`),
   - `odrzavanje-pravila.ts` (ČISTO: token, follow-up, istek nacrta, podsetnik) i `odrzavanje.ts` (cron posao).
@@ -166,7 +167,13 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   200 odmah → obrada u `after()`), OAuth `/api/asistent/instagram/connect` → `/callback` (samo `pbUserVerified()`,
   `state` vezan za korisnicu + httpOnly kolačić). Korisnica se nalazi SAMO preko `ig_veze` po `entry.id`
   (`vezaPoIgNalogu()` — jedan od dva upita koji namerno ne idu kroz `zaKorisnicu()`; drugi je
-  `korisniceSaAsistentom()` za cron). Echo sa tuđim `mid` = vlasnica piše ručno → `rezim = ruzica` do kraja dana.
+  `korisniceSaAsistentom()` za cron). Echo sa tuđim `mid` = vlasnica piše ručno → `rezim = ruzica` (privremeno, vidi „Pauza posle ručnog odgovora“).
+- **Pauza posle ručnog odgovora:** ručna poruka vlasnice (Instagram ili aplikacija) → `rezim = ruzica`, `rezim_do` = kraj dana.
+  Sledeća poruka kupca skraćuje `rezim_do` na +10 min (`rokPoslePorukeKupca`, `CEKANJE_VLASNICE_MS`); ako vlasnica ne odgovori,
+  asistent nastavlja, a njen odgovor vraća rok na kraj dana. Rok dočekuje lanac poziva `/api/asistent/nastavak`
+  (`kanali/instagram-nastavak.ts`, samo `CRON_SECRET`, koraci do 45 s); rezerva je korak „nastavak“ u cronu. Trajno preuzet,
+  pauziran i razgovor koji je asistent predao se ne nastavljaju sami. Pre slanja `mozak.ts` ponovo čita razgovor
+  (`odgovorJeSuvisan`): ako se vlasnica javila dok je model pisao, odgovor se ne šalje.
 - **Cron asistenta:** `/api/cron/asistent` (samo `Authorization: Bearer CRON_SECRET`; bez tajne zatvoren), zove ga
   GitHub Actions na 30 min: obnova IG tokena (< 10 dana), jedan follow-up po razgovoru (09–21 h), podsetnik za
   nacrt > 24 h (`nacrti_porudzbina.podsetnik_poslat`), istek nacrta, brisanje poruka starijih od 180 dana.

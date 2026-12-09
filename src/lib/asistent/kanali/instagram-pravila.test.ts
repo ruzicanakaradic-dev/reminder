@@ -10,6 +10,8 @@ import {
   OZNAKA_DRUGOG_PRILOGA,
   istekTokena,
   istiTekst,
+  cekaNaRok,
+  CEKANJE_VLASNICE_MS,
   jeNasEcho,
   jeReakcijaNaPricu,
   krajDanaBeograd,
@@ -17,6 +19,7 @@ import {
   logReakcije,
   napraviState,
   parsirajWebhook,
+  planNastavka,
   podeliPoruku,
   potpisTela,
   proveriPotpis,
@@ -24,9 +27,11 @@ import {
   prozorDo,
   prozorOtvoren,
   rezimPosleRucnePoruke,
+  rokPoslePorukeKupca,
   tekstPorukeKupca,
   tekstRucnePoruke,
   tokenIzOdgovora,
+  vremeNastavka,
 } from "@/lib/asistent/kanali/instagram-pravila";
 
 const BIZNIS = "17841400000000001";
@@ -515,4 +520,71 @@ test("webhook: lajk i emodži na priču su reakcija, komentar uz priču je poruk
   // u log ide samo oblik događaja, nikad sadržaj ni adresa
   assert.equal(logReakcije(lajk), "reakcija na priču, bez odgovora (bez teksta; reply_to_story)");
   assert.equal(logReakcije(parsirajWebhook(webhook({ text: "❤️", reply_to: story }))[0]), "reakcija na priču, bez odgovora (emodži; reply_to_story)");
+});
+
+test("čekanje na vlasnicu: poruka kupca skraćuje rok na 10 minuta, ručna poruka ga vraća na kraj dana", () => {
+  const sada = new Date("2026-12-09T18:14:00.000Z"); // 19:14 u Beogradu
+  const krajDana = "2026-12-09T22:59:59.000Z";
+  assert.equal(CEKANJE_VLASNICE_MS, 600_000);
+  // vlasnica je pisala ručno → razgovor je njen do kraja dana; kupac napiše → rok je za 10 minuta
+  assert.equal(rokPoslePorukeKupca({ rezim: "ruzica", rezim_do: krajDana }, sada), "2026-12-09T18:24:00.000Z");
+  // i kad datum dođe u obliku koji vraća PocketBase
+  assert.equal(rokPoslePorukeKupca({ rezim: "ruzica", rezim_do: "2026-12-09 22:59:59.000Z" }, sada), "2026-12-09T18:24:00.000Z");
+  // odbrojavanje već teče (kupac je pisao pre 3 minuta): druga poruka kupca ga ne produžava
+  assert.equal(rokPoslePorukeKupca({ rezim: "ruzica", rezim_do: "2026-12-09T18:21:00.000Z" }, sada), null);
+  // rok je već prošao: asistent odgovara odmah, nema šta da se čeka
+  assert.equal(rokPoslePorukeKupca({ rezim: "ruzica", rezim_do: "2026-12-08T22:59:59.000Z" }, sada), null);
+  // trajno preuzet, pauziran i razgovor koji vodi asistent se ne diraju
+  assert.equal(rokPoslePorukeKupca({ rezim: "ruzica", rezim_do: null }, sada), null);
+  assert.equal(rokPoslePorukeKupca({ rezim: "pauza", rezim_do: krajDana }, sada), null);
+  assert.equal(rokPoslePorukeKupca({ rezim: "bot", rezim_do: null }, sada), null);
+  // pred ponoć: kraj dana je bliže od 10 minuta, pa ostaje on
+  assert.equal(rokPoslePorukeKupca({ rezim: "ruzica", rezim_do: krajDana }, new Date("2026-12-09T22:55:00.000Z")), null);
+
+  // vlasnica odgovori dok odbrojavanje teče → opet do kraja dana (tajmer tada odustaje)
+  assert.deepEqual(rezimPosleRucnePoruke({ rezim: "ruzica", rezim_do: "2026-12-09T18:24:00.000Z" }, sada), { rezim: "ruzica", rezim_do: krajDana });
+});
+
+test("tajmer nastavka: čeka u koracima, odustaje kad vlasnica odgovori, obrađuje kad rok prođe", () => {
+  const rok = "2026-12-09T18:24:00.000Z";
+  const ceka = { rezim: "ruzica" as const, rezim_do: "2026-12-09 18:24:00.000Z" };
+  const u = (minuta: number, sekundi = 0) => new Date(Date.parse("2026-12-09T18:00:00.000Z") + minuta * 60_000 + sekundi * 1000);
+
+  assert.equal(cekaNaRok(ceka, rok), true);
+  assert.deepEqual(planNastavka({ razgovor: ceka, rok, korak: 0, sada: u(14) }), { radnja: "cekaj", ms: 45_000 });
+  // poslednji korak čeka samo koliko je ostalo
+  assert.deepEqual(planNastavka({ razgovor: ceka, rok, korak: 13, sada: u(23, 50) }), { radnja: "cekaj", ms: 10_000 });
+  // rok je prošao, vlasnica nije odgovorila → asistent nastavlja
+  assert.deepEqual(planNastavka({ razgovor: ceka, rok, korak: 14, sada: u(24) }), { radnja: "obradi" });
+  assert.deepEqual(planNastavka({ razgovor: ceka, rok, korak: 14, sada: u(40) }), { radnja: "obradi" });
+  // cron prosleđuje rok u obliku iz baze
+  assert.deepEqual(planNastavka({ razgovor: ceka, rok: ceka.rezim_do, korak: 0, sada: u(30) }), { radnja: "obradi" });
+
+  // vlasnica je odgovorila (rok vraćen na kraj dana), preuzela trajno, pauzirala ili vratila asistentu → odustani
+  for (const r of [
+    { rezim: "ruzica" as const, rezim_do: "2026-12-09T22:59:59.000Z" },
+    { rezim: "ruzica" as const, rezim_do: null },
+    { rezim: "pauza" as const, rezim_do: null },
+    { rezim: "bot" as const, rezim_do: null },
+    null,
+  ]) {
+    assert.equal(cekaNaRok(r, rok), false);
+    assert.deepEqual(planNastavka({ razgovor: r, rok, korak: 3, sada: u(20) }), { radnja: "odustani" });
+  }
+  // lanac ne može da traje beskonačno, ni da čeka rok koji je predaleko ili nije datum
+  assert.deepEqual(planNastavka({ razgovor: ceka, rok, korak: 31, sada: u(20) }), { radnja: "odustani" });
+  assert.deepEqual(planNastavka({ razgovor: ceka, rok, korak: -1, sada: u(20) }), { radnja: "odustani" });
+  assert.deepEqual(planNastavka({ razgovor: ceka, rok, korak: 1.5, sada: u(20) }), { radnja: "odustani" });
+  assert.deepEqual(planNastavka({ razgovor: ceka, rok, korak: 0, sada: u(-30) }), { radnja: "odustani" });
+  assert.deepEqual(planNastavka({ razgovor: ceka, rok: "nije datum", korak: 0, sada: u(20) }), { radnja: "odustani" });
+});
+
+test("ekran: vreme nastavka se vidi samo dok odbrojavanje teče", () => {
+  assert.equal(vremeNastavka("2026-12-09T18:24:00.000Z"), "19:24"); // beogradsko vreme
+  assert.equal(vremeNastavka("2026-12-09 18:24:00.000Z"), "19:24");
+  assert.equal(vremeNastavka("2026-07-09T18:05:00.000Z"), "20:05"); // leti je razlika 2 h
+  // „kraj dana“ znači da kupac još nije pisao posle ručne poruke
+  assert.equal(vremeNastavka("2026-12-09T22:59:59.000Z"), null);
+  assert.equal(vremeNastavka(null), null);
+  assert.equal(vremeNastavka("nije datum"), null);
 });

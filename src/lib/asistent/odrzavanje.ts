@@ -9,11 +9,13 @@ import {
   obrisiStarePoruke,
   oznaciNacrt,
   podesavanjaAkoPostoje,
+  razgovoriZaNastavak,
   upisiPoruku,
   vezaKorisnice,
 } from "@/lib/asistent/db";
 import { obavesti } from "@/lib/asistent/obavestenja";
 import { IgGreska, igPodesen, obnoviTokenKorisnice, posaljiKupcu } from "@/lib/asistent/kanali/instagram";
+import { nastaviRazgovor } from "@/lib/asistent/kanali/instagram-nastavak";
 import { jeTestNacrt, sazetakNacrta } from "@/lib/asistent/nacrt-pravila";
 import {
   FOLLOW_UP_DO_H,
@@ -44,6 +46,7 @@ export type IzvestajOdrzavanja = {
   podsetnika: number;
   nacrta_isteklo: number;
   poruka_obrisano: number;
+  nastavljeno: number;
   gresaka: number;
 };
 
@@ -132,8 +135,26 @@ async function odrzavajNacrte(userId: string, sada: Date): Promise<{ isteklo: nu
   return { isteklo, podsetnika };
 }
 
+// Rezerva za tajmer nastavka (`instagram-nastavak.ts`): razgovor koji vlasnica
+// privremeno vodi, kupac je pisao u poslednjih sat vremena, a rok za njen odgovor
+// je prošao. Tajmer to redovno uradi sam; ovde stiže samo ono što je on propustio.
+// Najviše dva po pozivu, da cron ne pređe svoje vreme (jedan odgovor traje ~10 s).
+const NASTAVAK_KUPAC_PISAO_MS = 60 * 60_000;
+const NASTAVAKA_PO_POZIVU = 2;
+
+async function nastaviZaostale(userId: string, sada: Date): Promise<number> {
+  let nastavljeno = 0;
+  const zaostali = await razgovoriZaNastavak(userId, new Date(sada.getTime() - NASTAVAK_KUPAC_PISAO_MS), sada);
+  for (const r of zaostali.slice(0, NASTAVAKA_PO_POZIVU)) {
+    if (!r.rezim_do) continue;
+    const ishod = await nastaviRazgovor(userId, r.id, r.rezim_do);
+    if (ishod?.status === "odgovoreno") nastavljeno++;
+  }
+  return nastavljeno;
+}
+
 export async function odrzavanje(sada: Date = new Date()): Promise<IzvestajOdrzavanja> {
-  const izvestaj: IzvestajOdrzavanja = { korisnica: 0, tokena_obnovljeno: 0, follow_up: 0, podsetnika: 0, nacrta_isteklo: 0, poruka_obrisano: 0, gresaka: 0 };
+  const izvestaj: IzvestajOdrzavanja = { korisnica: 0, tokena_obnovljeno: 0, follow_up: 0, podsetnika: 0, nacrta_isteklo: 0, poruka_obrisano: 0, nastavljeno: 0, gresaka: 0 };
   const granica = granicaBrisanjaPoruka(sada);
   for (const userId of await korisniceSaAsistentom()) {
     izvestaj.korisnica++;
@@ -149,6 +170,7 @@ export async function odrzavanje(sada: Date = new Date()): Promise<IzvestajOdrza
         },
       ],
       ["brisanje", async () => void (izvestaj.poruka_obrisano += await obrisiStarePoruke(userId, granica, BRISI_PORUKA_PO_POZIVU))],
+      ["nastavak", async () => void (izvestaj.nastavljeno += await nastaviZaostale(userId, sada))],
     ];
     for (const [naziv, korak] of koraci) {
       try {

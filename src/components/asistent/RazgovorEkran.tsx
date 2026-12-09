@@ -33,6 +33,7 @@ export function RazgovorEkran({
   username,
   rezim: pocetniRezim,
   privremeno,
+  nastavljaU: pocetnoNastavljaU,
   prozorOtvoren,
   kupacPisao,
   nacrtId,
@@ -43,7 +44,8 @@ export function RazgovorEkran({
   kupac: string;
   username: string | null;
   rezim: RezimRazgovora;
-  privremeno: boolean; // preuzet samo do kraja dana (posle ručne poruke)
+  privremeno: boolean; // preuzet privremeno (posle ručne poruke), ne trajno
+  nastavljaU: string | null; // „19:25“: kupac je pisao i asistent tada nastavlja ako vlasnica ne odgovori
   prozorOtvoren: boolean;
   kupacPisao: string | null; // „pre 2 h“
   nacrtId: string | null;
@@ -53,6 +55,7 @@ export function RazgovorEkran({
   const router = useRouter();
   const [rezim, setRezim] = useState(pocetniRezim);
   const [doKrajaDana, setDoKrajaDana] = useState(privremeno);
+  const [nastavljaU, setNastavljaU] = useState(pocetnoNastavljaU);
   const [poruke, setPoruke] = useState(pocetne);
   const [tekst, setTekst] = useState("");
   const [greska, setGreska] = useState<string | null>(null);
@@ -83,6 +86,7 @@ export function RazgovorEkran({
         if (!res.ok) return setGreska(res.greska);
         setRezim(res.data);
         setDoKrajaDana(false);
+        setNastavljaU(null);
       } catch (e) {
         setGreska(razumljivaPoruka(e));
       }
@@ -116,6 +120,7 @@ export function RazgovorEkran({
         if (res.data.rezim !== rezim) {
           setRezim(res.data.rezim);
           setDoKrajaDana(true);
+          setNastavljaU(null); // ručni odgovor prekida odbrojavanje
         }
         setTekst("");
       } catch (e) {
@@ -130,7 +135,9 @@ export function RazgovorEkran({
       : rezim === "pauza"
         ? "Razgovor je pauziran: asistent ne odgovara dok ga ne vratiš."
         : doKrajaDana
-          ? "Razgovor vodiš ti do kraja dana (pisano je ručno). Sutra ga asistent ponovo preuzima, osim ako ga preuzmeš trajno."
+          ? nastavljaU
+            ? `Razgovor vodiš ti. Kupac je pisao: ako mu ne odgovoriš do ${nastavljaU}, asistent nastavlja razgovor. Da ga zaustaviš, preuzmi razgovor trajno.`
+            : "Razgovor vodiš ti (pisano je ručno). Kad kupac ponovo napiše, asistent čeka 10 minuta da odgovoriš, pa nastavlja sam. Da ga zaustaviš, preuzmi razgovor trajno."
           : "Razgovor vodiš ti: asistent u njemu ne odgovara dok ga ne vratiš.";
 
   return (
@@ -268,7 +275,7 @@ export function RazgovorEkran({
               placeholder="Poruka ide kupcu u Instagram poruke"
             />
             <div className="flex items-center justify-between gap-3">
-              <p className="text-xs text-muted">Kad odgovoriš ručno, asistent u ovom razgovoru ćuti do kraja dana.</p>
+              <p className="text-xs text-muted">Kad odgovoriš ručno, asistent ćuti. Kad kupac ponovo napiše, čeka 10 minuta na tvoj odgovor, pa nastavlja sam.</p>
               <button type="button" onClick={posalji} disabled={radi || !tekst.trim()} className="btn btn-primary shrink-0">
                 {radi ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />} Pošalji
               </button>
