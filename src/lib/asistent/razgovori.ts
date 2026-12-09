@@ -20,6 +20,7 @@ import { prozorOtvoren, rezimPosleRucnePoruke } from "@/lib/asistent/kanali/inst
 import { MAX_PORUKA_KUPCU, imaPrikupljenog, nacrtIzRazgovora, sazetakPrikupljenog } from "@/lib/asistent/nacrt-pravila";
 import { DANA_PRETRAGE, danasBeograd, dodajDane } from "@/lib/asistent/validacija";
 import { opisPriloga } from "@/lib/asistent/prilozi";
+import { BEZ_FILTERA, graniceFiltera, type FilterRazgovora } from "@/lib/asistent/filter-razgovora";
 
 // Tab „Razgovori“ (docs/asistent-spec.md §6, F4): razgovori sa kupcima na
 // Instagramu, prepiska, Preuzmi / Vrati asistentu i ručni odgovor.
@@ -29,7 +30,7 @@ import { opisPriloga } from "@/lib/asistent/prilozi";
 // samo da čita; režim i nove poruke upisuje `db.ts` (superuser), i to tek sa
 // `userId` proverenim kod PocketBase-a (pbUserVerified).
 
-const NAJVISE_RAZGOVORA = 60;
+export const NAJVISE_RAZGOVORA = 60; // lista nema strane: starije razgovore otvara filter po datumu
 const PORUKA_ZA_PREGLED = 300; // iz njih se vadi poslednja poruka svakog razgovora
 const PORUKA_U_PREPISCI = 80;
 
@@ -41,12 +42,23 @@ export type RazgovorUListi = {
 };
 
 // Razgovori sa Instagrama, najskoriji prvi. Test chat ima svoj ekran i ovde se ne vidi.
-export async function listaRazgovora(): Promise<RazgovorUListi[]> {
+// Filter po datumu (dan kad je kupac poslednji put pisao) ide u sam upit, sa tokenom
+// korisnice: granice dana računa `graniceFiltera`, a vrednosti ulaze kao parametri.
+export async function listaRazgovora(filter: FilterRazgovora = BEZ_FILTERA): Promise<RazgovorUListi[]> {
   const { pb } = await pbUser();
+  const { od, pre } = graniceFiltera(filter);
+  // Isti uslov za razgovore i za njihove poruke (tamo preko relacije `razgovor.`).
+  // Razgovor u kome kupac još nije pisao nema datum, pa u period ne ulazi.
+  const uPeriodu = (polje: "poslednja_kupac" | "razgovor.poslednja_kupac"): string =>
+    (od ? ` && ${pb.filter(`${polje} >= {:od}`, { od })}` : "") + (pre ? ` && ${pb.filter(`${polje} != "" && ${polje} < {:pre}`, { pre })}` : "");
   const [razgovori, poruke, nacrti] = await Promise.all([
-    pb.collection("razgovori").getList(1, NAJVISE_RAZGOVORA, { filter: 'kanal = "instagram"', sort: "-poslednja_kupac,-created", skipTotal: true }),
+    pb.collection("razgovori").getList(1, NAJVISE_RAZGOVORA, {
+      filter: `kanal = "instagram"${uPeriodu("poslednja_kupac")}`,
+      sort: "-poslednja_kupac,-created",
+      skipTotal: true,
+    }),
     pb.collection("poruke").getList(1, PORUKA_ZA_PREGLED, {
-      filter: 'smer != "sistem" && razgovor.kanal = "instagram"',
+      filter: `smer != "sistem" && razgovor.kanal = "instagram"${uPeriodu("razgovor.poslednja_kupac")}`,
       sort: "-created",
       fields: "id,razgovor,smer,tekst,prilozi,created",
       skipTotal: true,

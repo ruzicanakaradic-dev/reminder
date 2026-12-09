@@ -3,6 +3,7 @@ import type { RazgovorUListi } from "@/lib/asistent/razgovori";
 import { vremeNastavka } from "@/lib/asistent/kanali/instagram-pravila";
 import { preKoliko } from "@/lib/asistent/nacrt-pravila";
 import type { Razgovor } from "@/lib/asistent/tipovi";
+import { adresaPrepiske, type FilterRazgovora } from "@/lib/asistent/filter-razgovora";
 
 // Kako se kupac zove na ekranu: ime, pa korisničko ime, pa neutralno.
 export function nazivKupca(r: Pick<Razgovor, "kupac_ime" | "kupac_username">): string {
@@ -19,13 +20,14 @@ export function opisRezima(r: Pick<Razgovor, "rezim" | "rezim_do">): string {
   return u ? `Vodiš ti (asistent nastavlja u ${u})` : "Vodiš ti (privremeno)";
 }
 
-// Jedan razgovor u tabu „Razgovori“. Ceo red vodi na prepisku.
-export function RazgovorKartica({ stavka }: { stavka: RazgovorUListi }) {
+// Jedan razgovor u tabu „Razgovori“. Ceo red vodi na prepisku; adresa nosi
+// izabrani filter po datumu, da povratak sa prepiske vrati na isti izbor.
+export function RazgovorKartica({ stavka, filter }: { stavka: RazgovorUListi; filter?: FilterRazgovora }) {
   const { razgovor: r, poslednja, prozorOtvoren, nacrtId } = stavka;
   const ko = poslednja?.smer === "kupac" ? "" : poslednja?.smer === "bot" ? "Asistent: " : "Ti: ";
   const tekst = poslednja ? [poslednja.prilozi, poslednja.tekst].filter(Boolean).join(" · ") : "";
   return (
-    <Link href={`/asistent/razgovor/${r.id}`} className="card animate-in flex flex-col gap-1.5 p-3.5">
+    <Link href={adresaPrepiske(r.id, filter)} className="card animate-in flex flex-col gap-1.5 p-3.5">
       <div className="flex items-start justify-between gap-2">
         <span className="text-[16px] font-extrabold leading-tight break-words min-w-0">{nazivKupca(r)}</span>
         <span className="flex flex-wrap justify-end gap-1.5 shrink-0">

@@ -1078,3 +1078,19 @@ vlasnica odgovara. Šema baze se NE menja (koriste se postojeća polja `rezim` i
 - Rezerva: cron (`odrzavanje.ts`, korak „nastavak“) nastavlja razgovore kojima je rok prošao, a kupac je pisao u
   poslednjih sat vremena (najviše 2 po pozivu). Starije poruke asistent ne odgovara sam.
 - Ekran: bedž „Vodiš ti (asistent nastavlja u 19:24)“ i isti podatak u opisu razgovora (`vremeNastavka`).
+
+## Dodatak: filter po datumu u tabu „Razgovori“ (9. dec 2026)
+
+- Tab „Razgovori“ ima filter po danu kad je kupac POSLEDNJI put pisao (`razgovori.poslednja_kupac`): brzi izbori
+  „Danas“, „Juče“, „7 dana“ i opseg „od–do“ (može i samo jedan datum). Razgovor u kome je kupac pisao juče i danas
+  vodi se pod „Danas“; razgovor u kome kupac još nije pisao ne ulazi ni u jedan period.
+- Izbor je u adresi uz `?tab=razgovori`: `period=danas|juce|7dana`, ili `od` i `do` (`YYYY-MM-DD`). Brzi izbor ostaje
+  reč, pa sačuvana adresa sutra znači sutrašnji dan. Kartica razgovora nosi iste parametre u adresu prepiske, pa dugme
+  „Razgovori“ vraća na isti izbor.
+- Filtrira server, u upitu sa tokenom korisnice (`listaRazgovora(filter)`), ne ekran nad učitanom listom. Dani su
+  beogradski: `graniceFiltera` (`filter-razgovora.ts`, ČISTO) prevodi ponoć u Beogradu u UTC tekst koji PocketBase
+  poredi (`>= od`, `< ponoć posle poslednjeg dana`), i kad se pomera sat. Isti uslov ide i na poruke za pregled
+  (`razgovor.poslednja_kupac`), da poslednja poruka stoji i uz stariji razgovor.
+- Lista i dalje vraća najviše 60 razgovora (`NAJVISE_RAZGOVORA`), bez strana; kad ih je toliko, ekran to kaže. Filter
+  je zato i jedini put do razgovora starijih od 60 najskorijih.
+- Tab „Na čekanju“ nema filter: tamo je uvek malo nacrta i svi čekaju odluku.

@@ -181,6 +181,10 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   `/asistent/nacrt/[id]` (`NacrtEkran`: prepiska + `OrderForm` + Potvrdi/Odbij/Preuzmi),
   `/asistent/razgovor/[id]` (`RazgovorEkran`: prepiska, Preuzmi/Vrati/Pauziraj, ručni odgovor, „Napravi nacrt“),
   `/asistent/test` (proba, `TestChat`), API `/api/asistent/test` (`pbUserVerified()` + provera reda).
+- **Filter po datumu (tab „Razgovori“):** po danu kad je kupac poslednji put pisao (`razgovori.poslednja_kupac`); izbor je u adresi
+  (`period=danas|juce|7dana`, ili `od`/`do`) i ide u upit sa tokenom korisnice (`listaRazgovora(filter)`), ne filtrira se na ekranu.
+  ČISTA pravila (čitanje parametara, granice beogradskog dana u UTC, tekstovi): `filter-razgovora.ts`; ekran: `FilterPoDatumu`.
+  Lista vraća najviše 60 razgovora, pa je filter i put do starijih. Kartica nosi filter u adresu prepiske (povratak na isti izbor).
 - Ulaz: stavka „Asistent“ sa bedžom u bočnoj navigaciji, na telefonu dugme u gornjoj traci
   (`AsistentNav`), i kartica na `/podesavanja` — sve samo za korisnicu sa redom.
 - **„Danas“**: sekcija „Porudžbine iz poruka“ na vrhu (`AsistentNaDanas`) — nacrti koji čekaju potvrdu
