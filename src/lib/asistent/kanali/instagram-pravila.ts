@@ -49,11 +49,16 @@ export function istiTekst(a: string | null | undefined, b: string | null | undef
 // "template" je kartica koju pravi SAM Instagram, ne kupac: npr. od broja telefona
 // u poruci napravi karticu kontakta i pošalje je kao zaseban događaj, bez teksta i
 // bez adrese (viđeno na produkciji 8. dec 2026; Metina dokumentacija to ne opisuje).
+// Lajk na priču (srce) Metina dokumentacija ne opisuje, a na produkciji je stigao kao
+// poruka i asistent je na njega odgovorio (9. dec 2026). Zato se reakcijom na priču
+// smatra svaka poruka uz priču (reply_to.story) koja ne nosi ništa što je kupac
+// napisao: vidi `jeReakcijaNaPricu`.
 // Za poruku kupca: sender = kupac (IGSID), recipient = nalog biznisa.
 // Za echo (poruka poslata SA naloga biznisa): sender = nalog biznisa, recipient = kupac.
 
 export type WebhookDogadjaj = {
-  vrsta: "poruka" | "echo";
+  // "reakcija" = lajk ili emodži na priču: ne upisuje se i na nju se ne odgovara
+  vrsta: "poruka" | "echo" | "reakcija";
   igNalog: string; // entry.id — po njemu se nalazi korisnica (ig_veze)
   kupacId: string; // IGSID kupca
   mid: string;
@@ -88,8 +93,21 @@ const VRSTA_KARTICE = "template";
 // Naziv vrste priloga za log: samo mala slova i donja crta, da u log ne uđe ništa drugo.
 const vrstaZaLog = (v: unknown): string => (typeof v === "string" && /^[a-z_]{1,30}$/i.test(v) ? v.toLowerCase() : "nepoznato");
 
-// Vraća samo događaje koje asistent obrađuje: poruke kupca i echo poruke.
-// Sve ostalo (pročitano, reakcije, obrisane poruke, postback…) se preskače.
+// Samo emodžiji (i razmaci): brza reakcija na priču, bez ijedne reči. Preko
+// `new RegExp`, jer TypeScript za cilj ES2017 ne prima \p{…} u regex literalu.
+const SAMO_EMODZI = new RegExp("^[\\p{Extended_Pictographic}\\p{Emoji_Modifier}\\u{FE0F}\\u{200D}\\s]+$", "u");
+
+// Reakcija na priču: poruka uz priču u kojoj kupac nije ništa napisao ni poslao.
+// To je lajk (srce) ili brza reakcija emodžijem. Komentar ili pitanje uz priču
+// („Koliko košta ova?“) ima reči, pa ostaje poruka na koju asistent odgovara.
+export function jeReakcijaNaPricu(p: { uzPricu: boolean; tekst: string; slika: number; drugihPriloga: number }): boolean {
+  if (!p.uzPricu || p.slika > 0 || p.drugihPriloga > 0) return false;
+  return p.tekst === "" || SAMO_EMODZI.test(p.tekst);
+}
+
+// Vraća događaje koje asistent razume: poruke kupca, echo poruke i reakcije na
+// priču (ove se dalje samo broje, vidi `primiDogadjaje`).
+// Sve ostalo (pročitano, reakcije na poruke, obrisane poruke, postback…) se preskače.
 // Nikad ne baca: neočekivan oblik → prazan spisak.
 export function parsirajWebhook(telo: unknown): WebhookDogadjaj[] {
   const koren = obj(telo);
@@ -138,17 +156,18 @@ export function parsirajWebhook(telo: unknown): WebhookDogadjaj[] {
         }
       }
       // Odgovor na priču sa profila: priča stiže uz poruku, ne kao prilog.
-      const prica = napraviPrilog("prica", obj(obj(poruka.reply_to)?.story)?.url);
-      if (prica && prilozi.length < MAX_PRILOGA) {
-        prilozi.push(prica);
-        vrstePriloga.push("reply_to_story");
-      }
+      const story = obj(obj(poruka.reply_to)?.story);
+      const drugihPriloga = prilozi.length;
+      const prica = napraviPrilog("prica", story?.url);
+      if (prica && prilozi.length < MAX_PRILOGA) prilozi.push(prica);
+      if (story) vrstePriloga.push("reply_to_story");
       const tekst = typeof poruka.text === "string" ? poruka.text.trim().slice(0, MAX_TEKST) : "";
-      if (!tekst && slike.length === 0 && prilozi.length === 0 && !neotvorivo) continue;
+      const reakcija = jeReakcijaNaPricu({ uzPricu: story != null, tekst, slika: slike.length, drugihPriloga });
+      if (!reakcija && !tekst && slike.length === 0 && prilozi.length === 0 && !neotvorivo) continue;
       const referral = obj(poruka.referral);
       const vreme = typeof stavka.timestamp === "number" && stavka.timestamp > 0 ? stavka.timestamp : Date.now();
       dogadjaji.push({
-        vrsta: echo ? "echo" : "poruka",
+        vrsta: reakcija ? "reakcija" : echo ? "echo" : "poruka",
         igNalog,
         kupacId,
         mid,
@@ -184,6 +203,13 @@ export function tekstRucnePoruke(d: Pick<WebhookDogadjaj, "tekst" | "slike" | "p
 }
 
 // Red za log kad poruka nosi priloge: samo vrste, nikad sadržaj ni adrese.
+// Red za log o preskočenoj reakciji na priču: oblik događaja, bez sadržaja. Iz njega
+// se vidi kako Instagram stvarno šalje lajk (dokumentacija to ne kaže).
+export function logReakcije(d: Pick<WebhookDogadjaj, "tekst" | "neotvorivo" | "vrstePriloga">): string {
+  const oblik = [d.tekst ? "emodži" : "bez teksta", ...(d.neotvorivo ? ["nepodržan sadržaj"] : [])];
+  return `reakcija na priču, bez odgovora (${oblik.join(", ")}; ${d.vrstePriloga.join(", ") || "bez priloga"})`;
+}
+
 export function logPriloga(d: Pick<WebhookDogadjaj, "vrstePriloga">): string | null {
   return d.vrstePriloga.length ? `prilozi: ${d.vrstePriloga.join(", ")}` : null;
 }

@@ -326,3 +326,12 @@ test("prompt: kupac se oslovljava u vokativu, a ime se čuva kako ga je napisao"
   assert.match(PRAVILA, /nisi siguran kako ime glasi u vokativu[^\n]*napiši rečenicu bez imena/);
   assert.match(PRAVILA, /Vokativ je samo za obraćanje[^\n]*sacuvaj_podatke ime i prezime ostaju onako kako ih je kupac napisao/);
 });
+
+test("prompt: mesto preuzimanja se prenosi doslovno, bez ulice i broja; samo mesto ne ulazi u prompt", () => {
+  const biznis = blokBiznisa("Slatki kutak", { ...P, licno_preuzimanje_adresa: "Tajno Mesto 5" });
+  assert.match(biznis, /mesto_preuzimanja/);
+  assert.match(biznis, /ne dodaješ ulicu ni broj i ne izmišljaš adresu/);
+  assert.match(biznis, /šalje vlasnica uz potvrdu porudžbine/);
+  // ono što je vlasnica upisala model dobija tek od alata, kad kupac izabere preuzimanje
+  assert.doesNotMatch(biznis, /Tajno Mesto/);
+});

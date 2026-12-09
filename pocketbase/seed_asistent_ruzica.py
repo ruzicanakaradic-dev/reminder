@@ -109,8 +109,13 @@ def katalog_json():
     ]
 
 
-def payload(adresa_preuzimanja=""):
-    return {**PODESAVANJA, "katalog": katalog_json(), "licno_preuzimanje_adresa": adresa_preuzimanja}
+# Kupac od asistenta dobija samo MESTO preuzimanja. Ranije je ovde prepisivana adresa
+# polazišta iz app_settings (kućna adresa), pa ju je asistent slao kupcima (9. dec 2026).
+MESTO_PREUZIMANJA = "Inđija"
+
+
+def payload():
+    return {**PODESAVANJA, "katalog": katalog_json(), "licno_preuzimanje_adresa": MESTO_PREUZIMANJA}
 
 
 def proveri_katalog():
@@ -128,7 +133,7 @@ def main() -> None:
     proveri_katalog()
 
     if "--pregled" in sys.argv:
-        print(json.dumps(payload("<app_settings.polaziste_adresa>"), ensure_ascii=False, indent=2))
+        print(json.dumps(payload(), ensure_ascii=False, indent=2))
         print(f"\n{len(KATALOG)} proizvoda. Ništa nije upisano (--pregled).", file=sys.stderr)
         return
 
@@ -162,7 +167,7 @@ def main() -> None:
         res.raise_for_status()
         return res.json().get("items", [])
 
-    # 1) Ružicin nalog i njen app_settings (za adresu preuzimanja)
+    # 1) Ružicin nalog (preko email-a ili naziva biznisa u app_settings)
     if ruzica_email:
         korisnici = lista("users", f'email="{ruzica_email}"', 1)
         if not korisnici:
@@ -176,10 +181,9 @@ def main() -> None:
         if not settings:
             sys.exit("Nije pronađen Ružicin app_settings red (probaj RUZICA_EMAIL).")
         uid = settings[0]["user"]
-    adresa = (settings[0].get("polaziste_adresa") or "") if settings else ""
 
     # 2) Upis (uvek sa user = Ružicin id)
-    data = payload(adresa)
+    data = payload()
     postojeci = lista("asistent_podesavanja", f'user="{uid}"', 1)
     if postojeci and not force:
         print(f"Podešavanja asistenta već postoje (red {postojeci[0]['id']}). FORCE=1 da prepišeš. Izlazim.")
@@ -201,7 +205,7 @@ def main() -> None:
     prekidac = "prekidač i brojač troška nisu dirani" if postojeci else "isključen"
     print(f"Gotovo. Asistent podešen za korisnika {uid}: {len(KATALOG)} proizvoda, "
           f"budžet {PODESAVANJA['mesecni_budzet_usd']} USD, {prekidac}. "
-          f"Adresa preuzimanja: {adresa or '(prazno — upisati u aplikaciji)'}")
+          f"Mesto preuzimanja: {MESTO_PREUZIMANJA}")
 
 
 if __name__ == "__main__":

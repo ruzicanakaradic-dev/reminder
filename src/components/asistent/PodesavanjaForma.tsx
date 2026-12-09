@@ -484,9 +484,12 @@ export function PodesavanjaForma({
         </div>
 
         <div>
-          <label className="label" htmlFor="adresa">Adresa za lično preuzimanje</label>
-          <input id="adresa" className="input" value={f.adresa} placeholder="npr. Inđija, Jug Bogdana 17" onChange={(e) => izmeni({ adresa: e.target.value })} />
-          <p className="text-xs text-muted mt-1">Kupac je dobija tek kad izabere lično preuzimanje.</p>
+          <label className="label" htmlFor="adresa">Mesto ličnog preuzimanja</label>
+          <input id="adresa" className="input" value={f.adresa} placeholder="npr. Inđija" onChange={(e) => izmeni({ adresa: e.target.value })} />
+          <p className="text-xs text-muted mt-1">
+            Asistent kupcu šalje tačno ono što ovde piše, kad kupac izabere lično preuzimanje. Upiši samo mesto ako ulicu i broj
+            ne treba da dobije svako ko pošalje poruku; tačnu adresu tada šalješ ti, uz potvrdu porudžbine.
+          </p>
         </div>
 
         <div>

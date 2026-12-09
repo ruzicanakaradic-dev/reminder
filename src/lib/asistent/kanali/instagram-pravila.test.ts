@@ -11,8 +11,10 @@ import {
   istekTokena,
   istiTekst,
   jeNasEcho,
+  jeReakcijaNaPricu,
   krajDanaBeograd,
   logPriloga,
+  logReakcije,
   napraviState,
   parsirajWebhook,
   podeliPoruku,
@@ -482,4 +484,35 @@ test("vrstaOdbijanja: nepoznato ostaje obična greška (može ponovo)", () => {
   assert.equal(vrstaOdbijanja(500, null), "ostalo");
   assert.equal(vrstaOdbijanja(10, null), "ostalo");
   assert.equal(vrstaOdbijanja(100, 2534014), "ostalo");
+});
+
+test("webhook: lajk i emodži na priču su reakcija, komentar uz priču je poruka", () => {
+  const story = { story: { url: "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=7", id: "17" } };
+  // lajk (srce): poruka uz priču bez ičega što je kupac napisao
+  const [lajk] = parsirajWebhook(webhook({ reply_to: story }));
+  assert.equal(lajk.vrsta, "reakcija");
+  // isto i kad Instagram pošalje srce kao tekst, ili priču bez adrese, ili „nepodržano“
+  assert.equal(parsirajWebhook(webhook({ text: "❤️", reply_to: story }))[0].vrsta, "reakcija");
+  assert.equal(parsirajWebhook(webhook({ text: "🔥🔥 👏🏽", reply_to: story }))[0].vrsta, "reakcija");
+  assert.equal(parsirajWebhook(webhook({ reply_to: { story: { id: "17" } } }))[0].vrsta, "reakcija");
+  assert.equal(parsirajWebhook(webhook({ is_unsupported: true, reply_to: story }))[0].vrsta, "reakcija");
+  // i kad to uradi vlasnica sa naloga biznisa (echo): ne preuzima razgovor
+  assert.equal(parsirajWebhook(webhook({ text: "😍", reply_to: story }, { echo: true }))[0].vrsta, "reakcija");
+
+  // komentar ili pitanje uz priču ostaje poruka
+  assert.equal(parsirajWebhook(webhook({ text: "Koliko košta ova?", reply_to: story }))[0].vrsta, "poruka");
+  assert.equal(parsirajWebhook(webhook({ text: "😍 cena?", reply_to: story }))[0].vrsta, "poruka");
+  assert.equal(parsirajWebhook(webhook({ text: "2", reply_to: story }))[0].vrsta, "poruka");
+  const saSlikom = webhook({ reply_to: story, attachments: [{ type: "image", payload: { url: "https://cdn.example/s.jpg" } }] });
+  assert.equal(parsirajWebhook(saSlikom)[0].vrsta, "poruka");
+  // emodži BEZ priče je obična poruka u razgovoru (npr. odgovor na pitanje asistenta)
+  assert.equal(parsirajWebhook(webhook({ text: "👍" }))[0].vrsta, "poruka");
+  assert.equal(parsirajWebhook(webhook({ text: "👍", reply_to: { mid: "mid.0" } }))[0].vrsta, "poruka");
+
+  assert.equal(jeReakcijaNaPricu({ uzPricu: true, tekst: "", slika: 0, drugihPriloga: 0 }), true);
+  assert.equal(jeReakcijaNaPricu({ uzPricu: false, tekst: "", slika: 0, drugihPriloga: 0 }), false);
+  assert.equal(jeReakcijaNaPricu({ uzPricu: true, tekst: "", slika: 0, drugihPriloga: 1 }), false);
+  // u log ide samo oblik događaja, nikad sadržaj ni adresa
+  assert.equal(logReakcije(lajk), "reakcija na priču, bez odgovora (bez teksta; reply_to_story)");
+  assert.equal(logReakcije(parsirajWebhook(webhook({ text: "❤️", reply_to: story }))[0]), "reakcija na priču, bez odgovora (emodži; reply_to_story)");
 });

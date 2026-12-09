@@ -149,7 +149,9 @@ export function zaModel(p: ProveraPrikupljenog, k: Pick<KontekstAlata, "podesava
   if (p.za_odluku.length) rez.zahtevi_za_vlasnicu = p.za_odluku;
   if (p.besplatna_dostava) rez.dostava = "besplatna (porudžbina je iznad praga)";
   if (p.prikupljeno.nacin === "preuzimanje" && k.podesavanja.licno_preuzimanje_adresa) {
-    rez.adresa_preuzimanja = k.podesavanja.licno_preuzimanje_adresa;
+    // Šta ovde piše odlučuje vlasnica (samo mesto ili cela adresa); model ne dodaje ništa.
+    rez.mesto_preuzimanja = k.podesavanja.licno_preuzimanje_adresa;
+    rez.mesto_preuzimanja_napomena = "Kupcu prenesi tačno ovo, bez dodavanja ulice, broja ili opisa. Tačnu adresu, ako je ovde nema, šalje vlasnica uz potvrdu porudžbine.";
   }
   return rez;
 }
