@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { RazgovorUListi } from "@/lib/asistent/razgovori";
+import { vremeNastavka } from "@/lib/asistent/kanali/instagram-pravila";
 import { preKoliko } from "@/lib/asistent/nacrt-pravila";
 import type { Razgovor } from "@/lib/asistent/tipovi";
 
@@ -8,11 +9,14 @@ export function nazivKupca(r: Pick<Razgovor, "kupac_ime" | "kupac_username">): s
   return r.kupac_ime || (r.kupac_username ? `@${r.kupac_username}` : "Kupac sa Instagrama");
 }
 
-// Ko trenutno vodi razgovor. Privremeno preuzimanje ima rok (ručna poruka → do kraja dana).
+// Ko trenutno vodi razgovor. Posle ručne poruke razgovor vodi vlasnica privremeno:
+// kad kupac ponovo napiše, asistent čeka 10 minuta, pa nastavlja (tada se vidi u koliko).
 export function opisRezima(r: Pick<Razgovor, "rezim" | "rezim_do">): string {
   if (r.rezim === "bot") return "Asistent odgovara";
   if (r.rezim === "pauza") return "Pauzirano";
-  return r.rezim_do ? "Vodiš ti (do kraja dana)" : "Vodiš ti";
+  if (!r.rezim_do) return "Vodiš ti";
+  const u = vremeNastavka(r.rezim_do);
+  return u ? `Vodiš ti (asistent nastavlja u ${u})` : "Vodiš ti (privremeno)";
 }
 
 // Jedan razgovor u tabu „Razgovori“. Ceo red vodi na prepisku.

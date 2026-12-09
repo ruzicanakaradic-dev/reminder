@@ -178,7 +178,8 @@ export async function napraviNacrtIzRazgovora(razgovorId: string): Promise<strin
 export type IshodOdgovora = { poruka: Poruka; rezim: RezimRazgovora };
 
 // Ručni odgovor kupcu iz aplikacije. Šalje se samo dok je prozor od 24 h
-// otvoren. Kao i kad piše iz Instagrama: asistent posle toga ćuti do kraja dana.
+// otvoren. Kao i kad piše iz Instagrama: asistent posle toga ćuti, a kad kupac
+// ponovo napiše, čeka 10 minuta na njen odgovor pa nastavlja (`rokPoslePorukeKupca`).
 export async function odgovoriKupcu(razgovorId: string, tekstUnos: unknown): Promise<IshodOdgovora> {
   const tekst = typeof tekstUnos === "string" ? tekstUnos.trim() : "";
   if (!tekst) throw new KorisnickaGreska("Poruka je prazna.");

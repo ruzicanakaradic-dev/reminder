@@ -11,13 +11,15 @@ import {
   type IzmeneRazgovora,
 } from "@/lib/asistent/db";
 import { obradiRazgovor } from "@/lib/asistent/mozak";
-import { posaljiKupcu, profilKupca } from "@/lib/asistent/kanali/instagram";
+import { profilKupca } from "@/lib/asistent/kanali/instagram";
+import { slanjeNaInstagram, zakaziNastavak } from "@/lib/asistent/kanali/instagram-nastavak";
 import {
   jeNasEcho,
   logPriloga,
   logReakcije,
   prozorDo,
   rezimPosleRucnePoruke,
+  rokPoslePorukeKupca,
   tekstPorukeKupca,
   tekstRucnePoruke,
   type NedavnaPoruka,
@@ -98,6 +100,10 @@ async function primiPoruku(veza: IgVeza, razgovor: Razgovor, d: WebhookDogadjaj)
     // izvor se samo beleži.
     prozor_do: prozorDo(d.vreme),
   };
+  // Razgovor koji vlasnica privremeno vodi (pisala je ručno): od ove poruke ima
+  // 10 minuta da odgovori. Ako ne odgovori, asistent nastavlja (tajmer ispod).
+  const rok = rokPoslePorukeKupca(razgovor);
+  if (rok) izmene.rezim_do = rok;
   if (d.oglas && !razgovor.izvor) izmene.izvor = "ad";
   if (!razgovor.kupac_username && !razgovor.kupac_ime) {
     const profil = await profilKupca(veza, d.kupacId);
@@ -107,33 +113,49 @@ async function primiPoruku(veza: IgVeza, razgovor: Razgovor, d: WebhookDogadjaj)
   await izmeniRazgovor(userId, razgovor.id, izmene);
 
   return async () => {
-  // Kad Instagram ne isporuči odgovor, mozak ga čuva kao neposlat, predaje
-  // razgovor vlasnici i javlja joj (obradiRazgovor); ovde se samo kaže zašto.
-  const ishod = await obradiRazgovor(userId, razgovor.id, {
-    porukaId: poruka.id,
-    posalji: async (r, tekst) => {
-      const s = await posaljiKupcu(userId, r, tekst, veza);
-      return s.poslato ? { mid: s.mid || undefined } : { neposlato: s.opis };
-    },
-  });
-  if (ishod.status === "greska") console.error(`[asistent/instagram] obrada poruke nije uspela: ${ishod.greska}`);
-  // Kad asistent ne odgovori, u logu mora da piše zašto (isključen, radno vreme,
-  // režim, budžet…) — inače se „nema odgovora“ ne može razjasniti. Bez sadržaja poruke.
-  if (ishod.status === "preskoceno") console.info(`[asistent/instagram] bez odgovora: ${ishod.razlog}`);
+    if (rok) {
+      // Asistent sada ćuti; tajmer ga budi kad rok prođe, ako vlasnica ne odgovori.
+      console.info("[asistent/instagram] bez odgovora: čeka se vlasnica (10 min), pa asistent nastavlja");
+      await zakaziNastavak({ userId, razgovorId: razgovor.id, rok, korak: 0 });
+      return;
+    }
+    // Kad Instagram ne isporuči odgovor, mozak ga čuva kao neposlat, predaje
+    // razgovor vlasnici i javlja joj (obradiRazgovor); ovde se samo kaže zašto.
+    const ishod = await obradiRazgovor(userId, razgovor.id, { porukaId: poruka.id, posalji: slanjeNaInstagram(userId, veza) });
+    if (ishod.status === "greska") console.error(`[asistent/instagram] obrada poruke nije uspela: ${ishod.greska}`);
+    // Kad asistent ne odgovori, u logu mora da piše zašto (isključen, radno vreme,
+    // režim, budžet…) — inače se „nema odgovora“ ne može razjasniti. Bez sadržaja poruke.
+    if (ishod.status === "preskoceno") console.info(`[asistent/instagram] bez odgovora: ${ishod.razlog}`);
   };
 }
 
 const opis = (e: unknown) => (e instanceof Error ? e.message.slice(0, 200) : "nepoznata greška");
 
+async function upisiDogadjaj(d: WebhookDogadjaj): Promise<Nastavak | null> {
+  const veza = await vezaPoIgNalogu(d.igNalog);
+  if (!veza) return null; // nalog nije (više) povezan ni sa jednom korisnicom
+  if (await porukaPostoji(veza.userId, d.mid)) return null;
+  const razgovor = await nadjiIliNapraviRazgovor(veza.userId, "instagram", d.kupacId);
+  if (d.vrsta === "poruka") return await primiPoruku(veza, razgovor, d);
+  await primiEcho(veza.userId, razgovor, d);
+  return null;
+}
+
+const PONOVI_UPIS_POSLE_MS = 1000;
+
 // Jedan događaj iz webhooka. Ne baca (greška se beleži bez sadržaja poruke).
+// Upis koji ne uspe se pokušava još jednom: izgubljen echo znači da asistent ne
+// zna da je vlasnica odgovorila, a izgubljena poruka kupca da on ostaje bez
+// odgovora. Ponavljanje je bezbedno, jer se već upisana poruka prepoznaje po `mid`.
 async function primiDogadjaj(d: WebhookDogadjaj): Promise<Nastavak | null> {
   try {
-    const veza = await vezaPoIgNalogu(d.igNalog);
-    if (!veza) return null; // nalog nije (više) povezan ni sa jednom korisnicom
-    if (await porukaPostoji(veza.userId, d.mid)) return null;
-    const razgovor = await nadjiIliNapraviRazgovor(veza.userId, "instagram", d.kupacId);
-    if (d.vrsta === "poruka") return await primiPoruku(veza, razgovor, d);
-    await primiEcho(veza.userId, razgovor, d);
+    return await upisiDogadjaj(d);
+  } catch (e) {
+    console.warn(`[asistent/instagram] događaj nije upisan iz prve (${opis(e)}); ponavljam`);
+  }
+  try {
+    await pauza(PONOVI_UPIS_POSLE_MS);
+    return await upisiDogadjaj(d);
   } catch (e) {
     console.error(`[asistent/instagram] događaj nije upisan: ${opis(e)}`);
   }

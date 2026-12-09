@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { DEFAULT_ASISTENT_PODESAVANJA, oznakaNeposlate, razlogNeposlate, type AsistentPodesavanja, type Prilog } from "@/lib/asistent/tipovi";
 import { blokBiznisa, blokDanas, OZNAKA_SLIKE, PRAVILA, porukeZaModel, sistemskiPrompt } from "@/lib/asistent/prompt";
 import { CENOVNIK, potrosnjaIzUsage, predjeniPragovi, stanjeBudzeta, trosakPoziva } from "@/lib/asistent/trosak";
-import { odlukaOObradi, proveriPrikupljeno, trenutak } from "@/lib/asistent/validacija";
+import { odgovorJeSuvisan, odlukaOObradi, proveriPrikupljeno, trenutak } from "@/lib/asistent/validacija";
 
 const P: AsistentPodesavanja = {
   ...DEFAULT_ASISTENT_PODESAVANJA,
@@ -334,4 +334,24 @@ test("prompt: mesto preuzimanja se prenosi doslovno, bez ulice i broja; samo mes
   assert.match(biznis, /šalje vlasnica uz potvrdu porudžbine/);
   // ono što je vlasnica upisala model dobija tek od alata, kad kupac izabere preuzimanje
   assert.doesNotMatch(biznis, /Tajno Mesto/);
+});
+
+test("pre slanja: odgovor se ne šalje ako se vlasnica javila dok je asistent pisao", () => {
+  // kupac čeka i razgovor vodi asistent → šalje se
+  assert.equal(odgovorJeSuvisan({ rezim: "bot", predaoAsistent: false, kupacCeka: true }), false);
+  // vlasnica je u međuvremenu odgovorila iz Instagrama: posle kupčeve poruke stoji njena
+  assert.equal(odgovorJeSuvisan({ rezim: "ruzica", predaoAsistent: false, kupacCeka: false }), true);
+  // njena poruka je upisana, a režim još nije stigao da se promeni → i dalje se ne šalje
+  assert.equal(odgovorJeSuvisan({ rezim: "bot", predaoAsistent: false, kupacCeka: false }), true);
+  // preuzela je ili pauzirala razgovor u aplikaciji, bez poruke
+  assert.equal(odgovorJeSuvisan({ rezim: "ruzica", predaoAsistent: false, kupacCeka: true }), true);
+  assert.equal(odgovorJeSuvisan({ rezim: "pauza", predaoAsistent: false, kupacCeka: true }), true);
+  // režim je promenio sam asistent (predaj_vlasnici): njegova poslednja poruka kupcu ipak ide
+  assert.equal(odgovorJeSuvisan({ rezim: "ruzica", predaoAsistent: true, kupacCeka: true }), false);
+
+  // „kupac čeka“ se čita iz prepiske: poslednja isporučena poruka je njegova
+  const kupac = { smer: "kupac" as const, tekst: "Imate li reformu?", prilozi: [], drugi_prilozi: [], greska: null };
+  const vlasnica = { smer: "ruzica" as const, tekst: "Imamo, javljam se odmah.", prilozi: [], drugi_prilozi: [], greska: null };
+  assert.notEqual(porukeZaModel([kupac]), null);
+  assert.equal(porukeZaModel([kupac, vlasnica]), null);
 });

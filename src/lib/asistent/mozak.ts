@@ -33,6 +33,7 @@ import {
   DANA_PRETRAGE,
   danasBeograd,
   dodajDane,
+  odgovorJeSuvisan,
   odlukaOObradi,
   proveriPrikupljeno,
   rokPotvrde,
@@ -283,15 +284,15 @@ async function obradiZakljucan(userId: string, razgovorId: string, opcije: Opcij
     if (test && objasnjenje) await upisiPoruku(userId, razgovorId, { smer: "sistem", tekst: objasnjenje });
     return { status: "preskoceno", razlog: odluka.razlog };
   }
+  // 4) Prepiska. Pre vraćanja razgovora asistentu: ako kupac ne čeka odgovor
+  // (poslednja je poruka vlasnice ili asistenta), ništa se ne dira.
+  const istorija = await poslednjePoruke(userId, razgovorId, PORUKA_U_ISTORIJI);
+  if (!porukeZaModel(istorija)) return { status: "preskoceno", razlog: "nema_poruke" };
   if (odluka.vratiNaBot) {
     await izmeniRazgovor(userId, razgovorId, { rezim: "bot", rezim_do: null });
     razgovor.rezim = "bot";
     razgovor.rezim_do = null;
   }
-
-  // 4) Prepiska.
-  const istorija = await poslednjePoruke(userId, razgovorId, PORUKA_U_ISTORIJI);
-  if (!porukeZaModel(istorija)) return { status: "preskoceno", razlog: "nema_poruke" };
   // Slike iz kupčevih poruka (i deljene objave koje su slika) model dobija da ih
   // vidi. Preuzimaju se samo za ovaj odgovor; ono što ne stigne ostaje oznaka.
   const slikeZaModel = await preuzmiSlikeZaModel(adreseSlikaZaModel(istorija));
@@ -356,6 +357,15 @@ async function obradiZakljucan(userId: string, razgovorId: string, opcije: Opcij
       () => koraci.length === 0
     );
     const modelMs = Date.now() - modelOd;
+    // Model je pisao nekoliko sekundi. Ako se za to vreme javila vlasnica (odgovorila
+    // je iz Instagrama, preuzela ili pauzirala razgovor), odgovor se NE šalje: kupac
+    // ne treba da dobije dva odgovora. Šta su alati već uradili (sačuvani podaci,
+    // nacrt) ostaje.
+    if (await vlasnicaSeJavila(userId, razgovorId, k.predato != null)) {
+      console.info(`[asistent] odgovor nije poslat: vlasnica se javila dok je asistent pisao (model ${modelMs} ms, ${koraci.length} alata)`);
+      await upisiTrosakBezbedno(userId, racun.usd, sada, podesavanja.mesecni_budzet_usd);
+      return { status: "preskoceno", razlog: "rezim" };
+    }
     const slanjeOd = Date.now();
     const poslato = await isporuci(opcije, razgovor, tekst);
     // Gde odlazi vreme do odgovora (bez sadržaja): po ovome se podešava brzina.
@@ -430,9 +440,27 @@ async function obradiZakljucan(userId: string, razgovorId: string, opcije: Opcij
   }
 
   // 7) Trošak u mesečni brojač + obaveštenje kad se pređe prag budžeta.
+  await upisiTrosakBezbedno(userId, racun.usd, sada, podesavanja.mesecni_budzet_usd);
+  return ishod;
+}
+
+// Stanje razgovora neposredno pre slanja: da li kupac i dalje čeka odgovor
+// asistenta, ili je razgovor u međuvremenu preuzela vlasnica.
+async function vlasnicaSeJavila(userId: string, razgovorId: string, predaoAsistent: boolean): Promise<boolean> {
   try {
-    const brojac = await upisiTrosak(userId, racun.usd, tekuciMesec(sada));
-    for (const prag of brojac ? predjeniPragovi(brojac.pre, brojac.posle, podesavanja.mesecni_budzet_usd) : []) {
+    const [sveze, poruke] = await Promise.all([razgovorKorisnice(userId, razgovorId), poslednjePoruke(userId, razgovorId, PORUKA_U_ISTORIJI)]);
+    if (!sveze) return false;
+    return odgovorJeSuvisan({ rezim: sveze.rezim, predaoAsistent, kupacCeka: porukeZaModel(poruke) != null });
+  } catch {
+    // Provera je dodatna zaštita: ako baza ne odgovori, odgovor se šalje kao i do sada.
+    return false;
+  }
+}
+
+async function upisiTrosakBezbedno(userId: string, usd: number, sada: Date, budzet: number): Promise<void> {
+  try {
+    const brojac = await upisiTrosak(userId, usd, tekuciMesec(sada));
+    for (const prag of brojac ? predjeniPragovi(brojac.pre, brojac.posle, budzet) : []) {
       await obavesti(
         userId,
         prag === 100
@@ -443,5 +471,4 @@ async function obradiZakljucan(userId: string, razgovorId: string, opcije: Opcij
   } catch {
     console.error("[asistent] trošak nije upisan");
   }
-  return ishod;
 }

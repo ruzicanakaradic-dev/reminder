@@ -260,6 +260,15 @@ export type OdlukaOObradi =
   | { odgovori: true; vratiNaBot: boolean }
   | { odgovori: false; razlog: RazlogCutanja };
 
+// Provera neposredno PRE slanja odgovora (model piše nekoliko sekundi): odgovor je
+// suvišan ako kupac više ne čeka (posle njegove poruke je već odgovoreno, npr.
+// vlasnica je odgovorila iz Instagrama), ili ako je razgovor u međuvremenu preuzet
+// ili pauziran, a to nije uradio sam asistent (alat predaj_vlasnici).
+export function odgovorJeSuvisan(u: { rezim: RezimRazgovora; predaoAsistent: boolean; kupacCeka: boolean }): boolean {
+  if (!u.kupacCeka) return true;
+  return u.rezim !== "bot" && !u.predaoAsistent;
+}
+
 // PocketBase datum ("2026-12-07 10:00:00.000Z") ili ISO → milisekunde; NaN ako nije datum.
 export function trenutak(v: string | null | undefined): number {
   return v ? Date.parse(v.replace(" ", "T")) : NaN;

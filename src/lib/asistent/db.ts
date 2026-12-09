@@ -558,6 +558,24 @@ export async function kandidatiZaFollowUp(userId: string, od: Date, doTrenutka: 
   return (res.items as Rec[]).map(razgovorIzZapisa);
 }
 
+// Razgovori koje vlasnica privremeno vodi, a rok za njen odgovor je prošao
+// (`rezim_do`), dok je kupac pisao nedavno. Redovno ih nastavlja tajmer; ovo je
+// rezerva za cron, kad se tajmer prekine. Da li kupac zaista čeka odlučuje mozak.
+export async function razgovoriZaNastavak(userId: string, kupacPisaoOd: Date, sada: Date): Promise<Razgovor[]> {
+  const pb = await pbAdmin();
+  const res = await pb.collection("razgovori").getList(1, 20, {
+    filter: zaKorisnicu(
+      pb,
+      userId,
+      'kanal = "instagram" && rezim = "ruzica" && rezim_do != "" && rezim_do <= {:sada} && poslednja_kupac >= {:od}',
+      { sada: pbDatum(sada), od: pbDatum(kupacPisaoOd) }
+    ),
+    sort: "poslednja_kupac",
+    skipTotal: true,
+  });
+  return (res.items as Rec[]).map(razgovorIzZapisa);
+}
+
 export type NacrtZaOdrzavanje = {
   nacrt: Nacrt;
   kanal: Kanal | null;

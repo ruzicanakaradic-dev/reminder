@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { pocketbaseConfigured } from "@/lib/pb/server";
 import { ucitajRazgovor } from "@/lib/asistent/razgovori";
+import { vremeNastavka } from "@/lib/asistent/kanali/instagram-pravila";
 import { preKoliko } from "@/lib/asistent/nacrt-pravila";
 import { razlogNeposlate } from "@/lib/asistent/tipovi";
 import { SetupNotice } from "@/components/SetupNotice";
@@ -25,6 +26,7 @@ export default async function RazgovorPage({ params }: { params: Promise<{ id: s
       username={razgovor.kupac_username}
       rezim={razgovor.rezim}
       privremeno={razgovor.rezim === "ruzica" && razgovor.rezim_do != null}
+      nastavljaU={razgovor.rezim === "ruzica" ? vremeNastavka(razgovor.rezim_do) : null}
       prozorOtvoren={prozorOtvoren}
       kupacPisao={razgovor.poslednja_kupac ? preKoliko(razgovor.poslednja_kupac) : null}
       nacrtId={nacrtId}

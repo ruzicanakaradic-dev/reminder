@@ -259,7 +259,9 @@ export function krajDanaBeograd(sada: Date = new Date()): Date {
 }
 
 // Vlasnica je kupcu pisala ručno (iz Instagrama ili iz aplikacije): asistent
-// ćuti do kraja dana. Razgovor koji je već trajno preuzet ili pauziran se ne dira.
+// ćuti. Rok je kraj dana, ali ga sledeća poruka kupca skraćuje na
+// CEKANJE_VLASNICE_MS (vidi `rokPoslePorukeKupca`); svaka nova ručna poruka ga
+// vraća na kraj dana. Razgovor koji je već trajno preuzet ili pauziran se ne dira.
 export function rezimPosleRucnePoruke(
   r: Pick<Razgovor, "rezim" | "rezim_do">,
   sada: Date = new Date()
@@ -267,6 +269,64 @@ export function rezimPosleRucnePoruke(
   if (r.rezim === "pauza") return null;
   if (r.rezim === "ruzica" && !r.rezim_do) return null;
   return { rezim: "ruzica", rezim_do: krajDanaBeograd(sada).toISOString() };
+}
+
+// ── Čekanje na vlasnicu posle poruke kupca ─────────────────────────
+// Razgovor koji vlasnica vodi privremeno (posle ručne poruke): kad kupac ponovo
+// napiše, ona ima CEKANJE_VLASNICE_MS da odgovori. Ako ne odgovori, razgovor se
+// vraća asistentu i on odgovara na ono što je kupac pitao.
+
+export const CEKANJE_VLASNICE_MS = 10 * 60_000;
+
+// Datum iz baze ("2026-12-09 18:24:00.000Z") ili ISO → milisekunde; NaN ako nije datum.
+export const trenutakRoka = (v: string): number => Date.parse(v.replace(" ", "T"));
+
+// Novi `rezim_do` posle poruke kupca, ili null kad se ne menja: razgovor nije
+// privremeno preuzet, rok je već prošao (asistent odgovara odmah), ili odbrojavanje
+// već teče od ranije poruke (rok se ne produžava svakom novom porukom kupca).
+export function rokPoslePorukeKupca(r: Pick<Razgovor, "rezim" | "rezim_do">, sada: Date = new Date()): string | null {
+  if (r.rezim !== "ruzica" || !r.rezim_do) return null;
+  const postojeci = trenutakRoka(r.rezim_do);
+  const rok = sada.getTime() + CEKANJE_VLASNICE_MS;
+  if (!Number.isFinite(postojeci) || postojeci <= rok) return null;
+  return new Date(rok).toISOString();
+}
+
+// Da li razgovor i dalje čeka na ISTI rok (vlasnica nije odgovorila, nije ga
+// preuzela trajno ni vratila asistentu). Svaka od tih radnji menja `rezim_do`.
+export function cekaNaRok(r: Pick<Razgovor, "rezim" | "rezim_do"> | null, rok: string): boolean {
+  if (!r || r.rezim !== "ruzica" || !r.rezim_do) return false;
+  const a = trenutakRoka(r.rezim_do);
+  return Number.isFinite(a) && a === trenutakRoka(rok);
+}
+
+// Tajmer za nastavak je lanac kratkih poziva (`/api/asistent/nastavak`): jedan
+// poziv ne sme da traje 10 minuta, pa svaki sačeka najviše KORAK_NASTAVKA_MS i
+// pozove sledeći. Ovde se odlučuje šta jedan poziv radi.
+export const KORAK_NASTAVKA_MS = 45_000;
+export const MAX_KORAKA_NASTAVKA = 30; // 30 × 45 s je dvostruko više od roka: lanac ne može da traje beskonačno
+
+export type PlanNastavka = { radnja: "odustani" } | { radnja: "cekaj"; ms: number } | { radnja: "obradi" };
+
+export function planNastavka(u: { razgovor: Pick<Razgovor, "rezim" | "rezim_do"> | null; rok: string; korak: number; sada?: Date }): PlanNastavka {
+  const rok = trenutakRoka(u.rok);
+  const preostalo = rok - (u.sada ?? new Date()).getTime();
+  if (!Number.isFinite(rok) || preostalo > 2 * CEKANJE_VLASNICE_MS) return { radnja: "odustani" };
+  if (!Number.isInteger(u.korak) || u.korak < 0 || u.korak > MAX_KORAKA_NASTAVKA) return { radnja: "odustani" };
+  if (!cekaNaRok(u.razgovor, u.rok)) return { radnja: "odustani" };
+  return preostalo > 0 ? { radnja: "cekaj", ms: Math.min(preostalo, KORAK_NASTAVKA_MS) } : { radnja: "obradi" };
+}
+
+// U koliko sati asistent nastavlja razgovor (po beogradskom vremenu), ili null
+// kad odbrojavanje ne teče: rok „kraj dana“ znači samo da kupac još nije pisao.
+export function vremeNastavka(rezim_do: string | null | undefined): string | null {
+  if (!rezim_do) return null;
+  const t = trenutakRoka(rezim_do);
+  if (!Number.isFinite(t)) return null;
+  const sat = new Intl.DateTimeFormat("sr-Latn-RS", { timeZone: "Europe/Belgrade", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date(t));
+  const [h, m, s] = sat.split(":");
+  if (h === "23" && m === "59" && s === "59") return null;
+  return `${h}:${m}`;
 }
 
 // ── Prozor za slanje ───────────────────────────────────────────────
