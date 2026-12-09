@@ -131,6 +131,9 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   prilog (video, glas, deljena objava, reel, priča) je objekat `{ vrsta, url, naslov? }`; `Poruka.prilozi` = slike,
   `Poruka.drugi_prilozi` = ostalo. Sadržaj se NE čuva kod nas (samo adresa, koja ističe). Model dobija najviše 4
   najnovije kupčeve slike kao `image` blokove; reel/video/glas dobija kao oznaku. Ekran: `PriloziPoruke`.
+- **Reakcija na priču:** lajk (srce) ili emodži na priču stiže kao poruka uz `reply_to.story`, bez ijedne reči. To nije upit:
+  `jeReakcijaNaPricu` je označava (`vrsta = "reakcija"`), a `primiDogadjaje` je preskače (bez razgovora, upisa i modela; važi i za echo).
+  Komentar ili pitanje uz priču ima reči i ostaje poruka.
 - **Kartica telefona:** Instagram od broja telefona u poruci pravi karticu i šalje je kao zaseban događaj (prilog
   `template`, bez adrese). To NIJE sadržaj kupca: parser je preskače, inače bi asistent predao razgovor umesto da pošalje nacrt.
 - **Nacrt iz razgovora:** kad asistent nije poslao nacrt (predao razgovor, stao na pola), `RazgovorEkran` nudi
@@ -138,6 +141,8 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   piše u `za_odluku`). Potvrda i dalje ide samo na ekranu nacrta.
 - **Ime kupca:** model oslovljava u vokativu („Hvala vam, Pero“), a u `sacuvaj_podatke` ime ostaje kako ga je kupac napisao.
   Server imena ne menja po padežima, pa podrazumevani šabloni poruka počinju sa „Poštovani, …“ (bez `{ime}` u obraćanju).
+- **Mesto preuzimanja:** `licno_preuzimanje_adresa` je ono što kupac dobija kad izabere lično preuzimanje (alat vraća `mesto_preuzimanja`);
+  asistent to prenosi doslovno i ne dodaje ulicu ni broj. Za Ružicu je to samo mesto: kućna adresa (polazište iz `app_settings`) NE SME u ovo polje.
 - Doba dana za pozdrav računa server (`dobaDana`, `POZDRAVI` u `validacija.ts`) i upisuje ga u deo DANAS; model ga ne pogađa.
 - Server je autoritet: model ne računa cene i ne vidi bazu; slobodan tekst kupca ne ulazi u
   sistemski prompt. Statični prompt ne pominje ni biznis ni ime vlasnice (ime ide kroz `dodatna_pravila`).

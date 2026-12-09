@@ -123,7 +123,7 @@ export function blokBiznisa(nazivBiznisa: string, p: AsistentPodesavanja): strin
     p.gradovi_dostave.length
       ? `- Dostava: ${p.gradovi_dostave.join(", ")}. U drugo mesto samo kao zahtev koji odobrava vlasnica.`
       : "- Dostave nema, samo lično preuzimanje.",
-    "- Lično preuzimanje: moguće. Adresu dobijaš od alata sacuvaj_podatke tek kad kupac izabere preuzimanje; pre toga je ne pominješ.",
+    "- Lično preuzimanje: moguće. Gde se preuzima dobijaš od alata sacuvaj_podatke (mesto_preuzimanja) tek kad kupac izabere preuzimanje; pre toga to ne pominješ. Kupcu preneseš tačno ono što alat vrati: ne dodaješ ulicu ni broj i ne izmišljaš adresu. Ako kupac traži tačnu adresu, a alat je nije dao, reci da je šalje vlasnica uz potvrdu porudžbine.",
     p.min_dana_unapred > 0
       ? `- Redovan rok: porudžbina najmanje ${p.min_dana_unapred} dana unapred. Kraći rok samo kao zahtev koji odobrava vlasnica.`
       : "- Nema najkraćeg roka za porudžbinu.",

@@ -110,7 +110,7 @@ Sve kolekcije imaju `user` (relacija → `users`, required, cascade delete). ID-
 | `min_dana_unapred` | number | 2 (pravilo 48h) |
 | `kapacitet_dnevno` | number | max porudžbina po danu (orders + nacrti na čekanju); 0 = ne proveravaj |
 | `gradovi_dostave` | json | `["Beograd","Novi Sad"]` |
-| `licno_preuzimanje_adresa` | text | prikazuje se kupcu tek kad izabere preuzimanje |
+| `licno_preuzimanje_adresa` | text | mesto (ili adresa) preuzimanja, kako vlasnica upiše; kupac dobija doslovno to, tek kad izabere preuzimanje (dodatak od 9. dec 2026) |
 | `dodatna_pravila` | text | slobodan tekst koji Ružica piše (npr. „bez fondana“) |
 | `poruka_potvrde` / `poruka_odbijanja` | text | šabloni sa `{ime}`, `{datum}`, `{proizvod}` |
 | `mesecni_budzet_usd` | number | npr. 30 |
@@ -1008,3 +1008,29 @@ odgovor iz aplikacije nije prošao (ista greška), a vlasnica poruku kupca nije 
   (kupac trenutno ne prima poruke; na nalogu isključen pristup porukama) i sledeći put će pisati u belešci.
 - Poruka kupca koji ne prati nalog je u Instagramu u fascikli Zahtevi (Requests), ne u glavnom sandučetu. Kad
   aplikacija odgovori, razgovor prelazi u karticu General (Opšte), ne u Primary.
+
+
+## Dodatak: mesto preuzimanja i reakcije na priču (9. dec 2026)
+
+**Kućna adresa je išla kupcima**
+- `seed_asistent_ruzica.py` je u `licno_preuzimanje_adresa` prepisivao `app_settings.polaziste_adresa`. To je polazište
+  za obračun dostave, dakle ulica i broj, pa je asistent svakom kupcu koji izabere lično preuzimanje slao kućnu adresu.
+- Polje je sada „Mesto ličnog preuzimanja“: asistent prenosi doslovno ono što u njemu piše (alat vraća
+  `mesto_preuzimanja`), ne dodaje ulicu ni broj i ne izmišlja adresu. Ako kupac traži tačnu adresu a nema je, kaže da je
+  šalje vlasnica uz potvrdu porudžbine. Ko želi da asistent šalje celu adresu (lokal), upiše je u isto polje.
+- Seed upisuje samo mesto (`MESTO_PREUZIMANJA`), ne čita više polazište. Ime polja u bazi je ostalo isto (ID-jevi
+  polja su zaključani, preimenovanje ne donosi ništa).
+- Postojeća vrednost na produkciji se ovim NE menja: menja je vlasnica na ekranu Podešavanja asistenta.
+
+**Asistent je odgovorio na lajk priče**
+- Lajk na priču (srce) Metina dokumentacija ne opisuje; webhook polja su samo `messages`, `message_reactions`,
+  `messaging_seen`, `messaging_postbacks`, `messaging_referral`. Na produkciji je lajk stigao kao poruka i prošao kroz
+  parser kao „odgovor na priču“, pa je asistent odgovorio kao na upit.
+- `jeReakcijaNaPricu` (`instagram-pravila.ts`): poruka uz priču (`reply_to.story`) bez teksta, ili sa tekstom od samih
+  emodžija, bez slike i bez drugog priloga, je reakcija. `parsirajWebhook` je označava kao `vrsta = "reakcija"`, a
+  `primiDogadjaje` je preskače: ne pravi razgovor, ne upisuje poruku, ne zove model. Isto važi za echo (vlasnica lajkuje
+  kupčevu priču sa naloga biznisa), pa takav lajk više ne preuzima razgovor.
+- Komentar ili pitanje uz priču („Koliko košta ova?“, „😍 cena?“) ima reči ili brojeve i ostaje poruka. Emodži bez priče
+  (npr. „👍“ kao odgovor asistentu) ostaje poruka.
+- U log ide `[asistent/instagram] reakcija na priču, bez odgovora (…)` sa oblikom događaja, bez sadržaja. Ako lajk stiže
+  u obliku koji ovo ne hvata (npr. samo `is_unsupported`, bez priče), iz loga se neće videti ovaj red, nego `prilozi: unsupported`.

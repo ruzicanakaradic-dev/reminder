@@ -15,6 +15,7 @@ import { posaljiKupcu, profilKupca } from "@/lib/asistent/kanali/instagram";
 import {
   jeNasEcho,
   logPriloga,
+  logReakcije,
   prozorDo,
   rezimPosleRucnePoruke,
   tekstPorukeKupca,
@@ -144,6 +145,12 @@ async function primiDogadjaj(d: WebhookDogadjaj): Promise<Nastavak | null> {
 export async function primiDogadjaje(dogadjaji: WebhookDogadjaj[]): Promise<void> {
   const poRazgovoru = new Map<string, WebhookDogadjaj[]>();
   for (const d of dogadjaji) {
+    // Lajk ili emodži na priču nije upit: ne pravi razgovor, ne upisuje se i ne
+    // budi asistenta (ni kad je to uradila vlasnica sa svog naloga, kao echo).
+    if (d.vrsta === "reakcija") {
+      console.info(`[asistent/instagram] ${logReakcije(d)}`);
+      continue;
+    }
     const kljuc = `${d.igNalog}|${d.kupacId}`;
     poRazgovoru.set(kljuc, [...(poRazgovoru.get(kljuc) ?? []), d]);
   }

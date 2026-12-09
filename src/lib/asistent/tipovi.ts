@@ -34,7 +34,9 @@ export type AsistentPodesavanja = {
   min_dana_unapred: number; // redovan rok; kraći rok se ne odbija nego ide vlasnici kao zahtev
   kapacitet_dnevno: number; // najviše porudžbina po danu; 0 = ne proveravaj
   gradovi_dostave: string[]; // mesto van spiska ide vlasnici kao zahtev; prazan spisak = nema dostave
-  licno_preuzimanje_adresa: string; // kupcu se prikazuje tek kad izabere preuzimanje
+  // Ono što kupac dobija kad izabere preuzimanje: mesto ili cela adresa, kako vlasnica upiše.
+  // Asistent to prenosi doslovno; ime polja je ostalo iz vremena kad je ovde bila adresa.
+  licno_preuzimanje_adresa: string;
   dodatna_pravila: string; // slobodan tekst koji ide u prompt
   poruka_potvrde: string; // šabloni: {ime}, {datum}, {proizvod}; {ime} se upisuje bez promene padeža, pa ne ide u obraćanje
   poruka_odbijanja: string;
