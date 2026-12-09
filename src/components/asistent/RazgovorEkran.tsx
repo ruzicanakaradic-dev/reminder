@@ -29,6 +29,7 @@ const MAX_ODGOVOR = 1500;
 
 export function RazgovorEkran({
   id,
+  nazad = "/asistent?tab=razgovori",
   kupac,
   username,
   rezim: pocetniRezim,
@@ -41,6 +42,7 @@ export function RazgovorEkran({
   poruke: pocetne,
 }: {
   id: string;
+  nazad?: string; // adresa liste razgovora, sa filterom po datumu ako je bio izabran
   kupac: string;
   username: string | null;
   rezim: RezimRazgovora;
@@ -143,7 +145,7 @@ export function RazgovorEkran({
   return (
     <div className="space-y-4 animate-in">
       <div className="flex items-center justify-between gap-3">
-        <Link href="/asistent?tab=razgovori" className="btn btn-secondary text-sm">
+        <Link href={nazad} className="btn btn-secondary text-sm">
           <ArrowLeft size={16} /> Razgovori
         </Link>
         {nacrtId && (

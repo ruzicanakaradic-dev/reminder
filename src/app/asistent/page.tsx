@@ -3,14 +3,16 @@ import { MessageCircle } from "lucide-react";
 import { pocketbaseConfigured } from "@/lib/pb/server";
 import { ucitajAsistentPodesavanja } from "@/lib/asistent/podesavanja";
 import { nacrtiNaCekanju } from "@/lib/asistent/nacrti";
-import { potrosenoOvogMeseca } from "@/lib/asistent/validacija";
+import { danasBeograd, potrosenoOvogMeseca } from "@/lib/asistent/validacija";
 import { SetupNotice } from "@/components/SetupNotice";
 import { EmptyState, PageHeader } from "@/components/ui";
 import { PodesavanjaForma } from "@/components/asistent/PodesavanjaForma";
 import { NacrtKartica } from "@/components/asistent/NacrtKartica";
 import { RazgovorKartica } from "@/components/asistent/RazgovorKartica";
 import { InstagramVeza } from "@/components/asistent/InstagramVeza";
-import { listaRazgovora, stanjeIgVeze } from "@/lib/asistent/razgovori";
+import { FilterPoDatumu } from "@/components/asistent/FilterPoDatumu";
+import { NAJVISE_RAZGOVORA, listaRazgovora, stanjeIgVeze } from "@/lib/asistent/razgovori";
+import { BEZ_FILTERA, adresaRazgovora, filterAktivan, procitajFilter, recenicaBezRazgovora } from "@/lib/asistent/filter-razgovora";
 
 export const dynamic = "force-dynamic";
 
@@ -19,10 +21,14 @@ type Tab = (typeof TABOVI)[number];
 
 // Asistent za poruke: tab „Na čekanju“ (nacrti koje treba potvrditi ili odbiti),
 // tab „Razgovori“ (prepiske sa Instagrama) i tab „Podešavanja“.
-export default async function AsistentPage({ searchParams }: { searchParams: Promise<{ tab?: string | string[]; ig?: string | string[] }> }) {
+// Tab „Razgovori“ ima filter po datumu u adresi (`period`, ili `od` i `do`).
+export default async function AsistentPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   if (!pocketbaseConfigured()) return <SetupNotice />;
   const upit = await searchParams;
   const tab: Tab = TABOVI.find((t) => t === upit.tab) ?? "cekanje";
+  const danas = danasBeograd();
+  const filter = tab === "razgovori" ? procitajFilter(upit, danas) : BEZ_FILTERA;
+  const filtrirano = filterAktivan(filter);
   const igIshod = typeof upit.ig === "string" ? upit.ig : null;
   const { podesavanja, postoji, semaSpremna } = await ucitajAsistentPodesavanja();
 
@@ -53,7 +59,7 @@ export default async function AsistentPage({ searchParams }: { searchParams: Pro
 
   const [nacrti, razgovori, ig] = await Promise.all([
     nacrtiNaCekanju(),
-    tab === "razgovori" ? listaRazgovora() : [],
+    tab === "razgovori" ? listaRazgovora(filter) : [],
     tab === "cekanje" ? null : stanjeIgVeze(),
   ]);
   const pravih = nacrti.filter((z) => !z.test).length;
@@ -104,7 +110,7 @@ export default async function AsistentPage({ searchParams }: { searchParams: Pro
           />
         </div>
       ) : tab === "razgovori" ? (
-        razgovori.length === 0 ? (
+        razgovori.length === 0 && !filtrirano ? (
           <EmptyState
             emoji="💬"
             title="Još nema razgovora"
@@ -116,10 +122,29 @@ export default async function AsistentPage({ searchParams }: { searchParams: Pro
             cta={ig?.povezan ? undefined : { href: "/asistent?tab=podesavanja", label: "Otvori podešavanja" }}
           />
         ) : (
-          <div className="grid grid-cols-1 min-[861px]:grid-cols-2 gap-3">
-            {razgovori.map((r) => (
-              <RazgovorKartica key={r.razgovor.id} stavka={r} />
-            ))}
+          <div className="space-y-3">
+            <FilterPoDatumu filter={filter} danas={danas} broj={razgovori.length} />
+            {razgovori.length === 0 ? (
+              <EmptyState
+                emoji="🗓️"
+                title="Nema razgovora za izabrani period"
+                hint={recenicaBezRazgovora(filter)}
+                cta={{ href: adresaRazgovora(), label: "Prikaži sve razgovore" }}
+              />
+            ) : (
+              <div className="grid grid-cols-1 min-[861px]:grid-cols-2 gap-3">
+                {razgovori.map((r) => (
+                  <RazgovorKartica key={r.razgovor.id} stavka={r} filter={filter} />
+                ))}
+              </div>
+            )}
+            {razgovori.length >= NAJVISE_RAZGOVORA && (
+              <p className="text-[12px] text-muted">
+                {filtrirano
+                  ? `Prikazano je ${NAJVISE_RAZGOVORA} najskorijih razgovora iz ovog perioda. Za ostale izaberi kraći period.`
+                  : `Prikazano je ${NAJVISE_RAZGOVORA} najskorijih razgovora. Starije nalaziš filterom po datumu.`}
+              </p>
+            )}
           </div>
         )
       ) : nacrti.length === 0 ? (

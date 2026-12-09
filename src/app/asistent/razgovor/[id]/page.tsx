@@ -4,6 +4,8 @@ import { ucitajRazgovor } from "@/lib/asistent/razgovori";
 import { vremeNastavka } from "@/lib/asistent/kanali/instagram-pravila";
 import { preKoliko } from "@/lib/asistent/nacrt-pravila";
 import { razlogNeposlate } from "@/lib/asistent/tipovi";
+import { adresaRazgovora, procitajFilter } from "@/lib/asistent/filter-razgovora";
+import { danasBeograd } from "@/lib/asistent/validacija";
 import { SetupNotice } from "@/components/SetupNotice";
 import { RazgovorEkran } from "@/components/asistent/RazgovorEkran";
 import { nazivKupca } from "@/components/asistent/RazgovorKartica";
@@ -11,10 +13,18 @@ import { nazivKupca } from "@/components/asistent/RazgovorKartica";
 export const dynamic = "force-dynamic";
 
 // Prepiska jednog razgovora sa Instagrama. Čita se sa tokenom prijavljene
-// korisnice, pa tuđ razgovor ovde ne postoji (404).
-export default async function RazgovorPage({ params }: { params: Promise<{ id: string }> }) {
+// korisnice, pa tuđ razgovor ovde ne postoji (404). Filter po datumu iz liste
+// stiže u adresi samo da bi dugme „Razgovori“ vratilo na isti izbor.
+export default async function RazgovorPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   if (!pocketbaseConfigured()) return <SetupNotice />;
   const { id } = await params;
+  const nazad = adresaRazgovora(procitajFilter(await searchParams, danasBeograd()));
   const detalj = await ucitajRazgovor(id);
   if (!detalj) notFound();
   const { razgovor, poruke, prozorOtvoren, nacrtId, prikupljeno } = detalj;
@@ -22,6 +32,7 @@ export default async function RazgovorPage({ params }: { params: Promise<{ id: s
   return (
     <RazgovorEkran
       id={razgovor.id}
+      nazad={nazad}
       kupac={nazivKupca(razgovor)}
       username={razgovor.kupac_username}
       rezim={razgovor.rezim}
