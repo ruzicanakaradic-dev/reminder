@@ -4,12 +4,15 @@ import type { AsistentPodesavanja, Razgovor } from "@/lib/asistent/tipovi";
 import { izmeniRazgovor, nacrtNaCekanju, napraviNacrt, upisiPoruku } from "@/lib/asistent/db";
 import { obavestiONacrtu } from "@/lib/asistent/obavestenja";
 import {
+  aktivniTermini,
   danasBeograd,
   danUNedelji,
+  danZaKupca,
   dodajDane,
   nacrtIzPrikupljenog,
   proveriDatum,
   proveriPrikupljeno,
+  razlogTermina,
   rokPotvrde,
   spojiPrikupljeno,
   type DeloviPrikupljenog,
@@ -31,11 +34,13 @@ export const ALATI: Anthropic.Tool[] = [
       "Proverava da li porudžbina može za traženi datum (rok unapred i popunjenost dana). " +
       "Pozovi čim kupac pomene datum ili dan, pre nego što išta obećaš. " +
       "Vraća ok; ako ne može, razlog (prosao, pun) i najraniji mogući datum. " +
-      "Ako je rok kraći od redovnog, vraća zahtev=true: porudžbina može samo kao zahtev koji odobrava vlasnica.",
+      "Ako je rok kraći od redovnog, vraća zahtev=true: porudžbina može samo kao zahtev koji odobrava vlasnica. " +
+      "Za dostavu pošalji i mesto, ako ga znaš: za neka mesta dan dostave može biti unapred određen (razlog termin).",
     input_schema: {
       type: "object",
       properties: {
         datum: { type: "string", description: "Datum isporuke u obliku YYYY-MM-DD (uzmi ga iz kalendara u delu DANAS)." },
+        grad: { type: "string", description: "Mesto dostave, ako ga je kupac rekao. Izostavi za lično preuzimanje." },
       },
       required: ["datum"],
     },
@@ -120,6 +125,7 @@ function pravila(k: KontekstAlata): PravilaPorudzbine {
   return {
     katalog: k.podesavanja.katalog,
     gradovi_dostave: k.podesavanja.gradovi_dostave,
+    termini_isporuke: k.podesavanja.termini_isporuke,
     min_dana_unapred: k.podesavanja.min_dana_unapred,
     kapacitet_dnevno: k.podesavanja.kapacitet_dnevno,
     danas: danasBeograd(k.sada),
@@ -158,6 +164,8 @@ export function zaModel(p: ProveraPrikupljenog, k: Pick<KontekstAlata, "podesava
 
 const DANA_NAJDALJE = 365;
 
+const tekstIli = (v: unknown): string => (typeof v === "string" ? v.trim().slice(0, 60) : "");
+
 async function proveriDatumAlat(ulaz: Record<string, unknown>, k: KontekstAlata): Promise<RezultatAlata> {
   const p = pravila(k);
   const r = proveriDatum(ulaz.datum, p);
@@ -179,6 +187,27 @@ async function proveriDatumAlat(ulaz: Record<string, unknown>, k: KontekstAlata)
       },
     };
   }
+  // Određeni dani dostave: mesto iz poziva, ili ono koje je kupac već rekao (osim za preuzimanje).
+  const sacuvano = k.razgovor.prikupljeno;
+  const mesto = tekstIli(ulaz.grad) || (sacuvano.nacin !== "preuzimanje" ? sacuvano.grad ?? "" : "");
+  const preuzimanje = !tekstIli(ulaz.grad) && sacuvano.nacin === "preuzimanje";
+  if (mesto) {
+    const razlog = razlogTermina(p.termini_isporuke, mesto, datum, p.danas);
+    if (razlog) return { greska: false, rezultat: { ok: false, razlog: "termin", poruka: razlog } };
+  }
+  // Mesto još nije poznato: model treba da zna da datum zavisi od mesta dostave.
+  const zavisiOdMesta =
+    !mesto && !preuzimanje
+      ? aktivniTermini(p.termini_isporuke, p.danas).filter((t) => t.vazi_od <= datum && datum <= t.vazi_do && t.datum !== datum)
+      : [];
+  const napomenaTermina = zavisiOdMesta.length
+    ? {
+        napomena:
+          "Važi za lično preuzimanje i za mesta bez određenog dana. Za dostavu u ova mesta dan je unapred određen: " +
+          zavisiOdMesta.map((t) => `${t.mesta.join(", ")} → ${danZaKupca(t.datum)}`).join("; ") +
+          ". Pitaj kupca za mesto dostave pre nego što potvrdiš datum.",
+      }
+    : {};
   if (r.razlog === "kratak_rok") {
     return {
       greska: false,
@@ -191,6 +220,7 @@ async function proveriDatumAlat(ulaz: Record<string, unknown>, k: KontekstAlata)
           `Redovno se poručuje najmanje ${p.min_dana_unapred} dana unapred. Za ovaj datum porudžbina može samo kao ZAHTEV: ` +
           "vlasnica odlučuje da li može da je uklopi. Kupcu to reci jasno, ništa ne obećavaj i pomeni najraniji datum po redovnom roku.",
         najraniji_redovan: saDanom(r.najraniji_moguci),
+        ...napomenaTermina,
       },
     };
   }
@@ -203,6 +233,7 @@ async function proveriDatumAlat(ulaz: Record<string, unknown>, k: KontekstAlata)
       ...(datum > dodajDane(p.danas, DANA_NAJDALJE)
         ? { upozorenje: "Datum je više od godinu dana unapred. Proveri sa kupcem da li je godina tačna." }
         : {}),
+      ...napomenaTermina,
     },
   };
 }

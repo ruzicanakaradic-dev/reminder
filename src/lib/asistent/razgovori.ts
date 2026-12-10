@@ -175,6 +175,7 @@ export async function napraviNacrtIzRazgovora(razgovorId: string): Promise<strin
   const nacrt = nacrtIzRazgovora(z.razgovor.prikupljeno, {
     katalog: podesavanja.katalog,
     gradovi_dostave: podesavanja.gradovi_dostave,
+    termini_isporuke: podesavanja.termini_isporuke,
     min_dana_unapred: podesavanja.min_dana_unapred,
     kapacitet_dnevno: podesavanja.kapacitet_dnevno,
     danas,

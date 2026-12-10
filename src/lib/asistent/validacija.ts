@@ -21,6 +21,7 @@ import {
   type PrikupljenaStavka,
   type RezimRada,
   type RezimRazgovora,
+  type TerminIsporuke,
   type SirovUnosPodesavanja,
 } from "@/lib/asistent/tipovi";
 
@@ -150,6 +151,86 @@ export function ocistiGradove(v: unknown): string[] {
   return out;
 }
 
+// ── Određeni dani dostave (termini isporuke) ───────────────────────
+
+export const MAX_TERMINA = 20;
+
+// Termini sa forme ili iz baze → uredna lista, po danu dostave. Period uvek
+// obuhvata sam dan dostave. `strogo` (unos sa forme): nepotpun red je greška koju
+// korisnica treba da vidi; bez toga (čitanje iz baze) se takav red preskače.
+export function ocistiTermine(v: unknown, strogo = false): TerminIsporuke[] {
+  if (!Array.isArray(v)) return [];
+  const out: TerminIsporuke[] = [];
+  for (const red of v) {
+    if (!red || typeof red !== "object") continue;
+    const r = red as Record<string, unknown>;
+    const mesta = ocistiGradove(r.mesta);
+    const prazan = !r.datum && !r.vazi_do && mesta.length === 0;
+    if (prazan) continue;
+    if (!jeDatum(r.datum)) {
+      if (strogo) throw new KorisnickaGreska("Određeni dani dostave: izaberi dan dostave za svaki red, ili obriši red.");
+      continue;
+    }
+    if (mesta.length === 0) {
+      if (strogo) throw new KorisnickaGreska(`Određeni dani dostave: za ${datumZaKupca(r.datum)} nije izabrano nijedno mesto.`);
+      continue;
+    }
+    if (strogo && r.vazi_do && !jeDatum(r.vazi_do)) throw new KorisnickaGreska("Određeni dani dostave: datum „važi do“ nije ispravan.");
+    const od = jeDatum(r.vazi_od) && r.vazi_od < r.datum ? r.vazi_od : r.datum;
+    const kraj = jeDatum(r.vazi_do) && r.vazi_do > r.datum ? r.vazi_do : r.datum;
+    out.push({ datum: r.datum, vazi_od: od, vazi_do: kraj, mesta });
+    if (out.length >= MAX_TERMINA) break;
+  }
+  return out.sort((a, b) => a.datum.localeCompare(b.datum) || a.vazi_do.localeCompare(b.vazi_do));
+}
+
+// Termini čiji period još traje (prošli se više ne pominju ni kupcu ni modelu).
+export function aktivniTermini(termini: TerminIsporuke[] | undefined, danas: string): TerminIsporuke[] {
+  return (termini ?? []).filter((t) => t.vazi_do >= danas);
+}
+
+const uMestima = (t: TerminIsporuke, grad: string): boolean => {
+  const k = bezKvacica(grad);
+  return k !== "" && t.mesta.some((m) => bezKvacica(m) === k);
+};
+
+// Aktivni termini koji važe za dato mesto.
+export function terminiZaMesto(termini: TerminIsporuke[] | undefined, grad: string, danas: string): TerminIsporuke[] {
+  return aktivniTermini(termini, danas).filter((t) => uMestima(t, grad));
+}
+
+// Na koje dane dostava u `grad` sme kad kupac traži `datum`. null = za to mesto i taj
+// datum nema određenog dana (važe redovna pravila). Više termina u istom periodu
+// znači više dozvoljenih dana.
+export function daniDostave(termini: TerminIsporuke[] | undefined, grad: string, datum: string): { dani: string[]; vazi_do: string } | null {
+  const pogodjeni = (termini ?? []).filter((t) => t.vazi_od <= datum && datum <= t.vazi_do && uMestima(t, grad));
+  if (pogodjeni.length === 0) return null;
+  return {
+    dani: [...new Set(pogodjeni.map((t) => t.datum))].sort(),
+    vazi_do: pogodjeni.map((t) => t.vazi_do).sort().pop() as string,
+  };
+}
+
+// "2026-12-17" → "17.12.2026. (četvrtak)"
+export function danZaKupca(datum: string): string {
+  return `${datumZaKupca(datum)} (${danUNedelji(datum)})`;
+}
+
+// Zašto traženi datum ne može za dostavu u to mesto, i šta ponuditi. null = može.
+export function razlogTermina(termini: TerminIsporuke[] | undefined, grad: string, datum: string, danas: string): string | null {
+  const t = daniDostave(termini, grad, datum);
+  if (!t || t.dani.includes(datum)) return null;
+  const preostali = t.dani.filter((d) => d >= danas);
+  const posle = `datum posle ${datumZaKupca(t.vazi_do)} (redovna pravila), lično preuzimanje, ili predaj razgovor vlasnici`;
+  if (preostali.length === 0) {
+    return `Do ${datumZaKupca(t.vazi_do)} više nema dostave u ${grad} (određeni dan je prošao). Reci to kupcu i ponudi: ${posle}.`;
+  }
+  return (
+    `Dostava u ${grad} za datume do ${datumZaKupca(t.vazi_do)} ide samo ${preostali.map(danZaKupca).join(" ili ")}; drugi dan u tom periodu nije moguć. ` +
+    `Reci to kupcu i ponudi taj dan. Ako mu ne odgovara: ${posle}.`
+  );
+}
+
 export function jeVreme(v: unknown): v is string {
   return typeof v === "string" && HHMM.test(v);
 }
@@ -203,6 +284,7 @@ export function ocistiPodesavanja(unos: SirovUnosPodesavanja): AsistentPodesavan
     min_dana_unapred: ceoBrojOdNule(unos.min_dana_unapred ?? d.min_dana_unapred, "Najmanje dana unapred", 60),
     kapacitet_dnevno: ceoBrojOdNule(unos.kapacitet_dnevno ?? d.kapacitet_dnevno, "Najviše porudžbina po danu", 500),
     gradovi_dostave: ocistiGradove(unos.gradovi_dostave ?? d.gradovi_dostave),
+    termini_isporuke: ocistiTermine(unos.termini_isporuke ?? d.termini_isporuke, true),
     licno_preuzimanje_adresa: tekst(unos.licno_preuzimanje_adresa, 300),
     dodatna_pravila: tekst(unos.dodatna_pravila, 5000),
     poruka_potvrde: tekst(unos.poruka_potvrde, 2000) || d.poruka_potvrde,
@@ -227,6 +309,7 @@ export function podesavanjaIzZapisa(r: Record<string, unknown>): AsistentPodesav
     min_dana_unapred: Math.floor(nenegativan(r.min_dana_unapred)),
     kapacitet_dnevno: Math.floor(nenegativan(r.kapacitet_dnevno)),
     gradovi_dostave: ocistiGradove(r.gradovi_dostave),
+    termini_isporuke: ocistiTermine(r.termini_isporuke),
     licno_preuzimanje_adresa: tekst(r.licno_preuzimanje_adresa, 300),
     dodatna_pravila: tekst(r.dodatna_pravila, 5000),
     poruka_potvrde: tekst(r.poruka_potvrde, 2000) || d.poruka_potvrde,
@@ -646,6 +729,7 @@ export type ProveraPrikupljenog = {
 };
 
 export type PravilaPorudzbine = Pick<AsistentPodesavanja, "katalog" | "gradovi_dostave" | "min_dana_unapred" | "kapacitet_dnevno"> & {
+  termini_isporuke?: TerminIsporuke[]; // određeni dani dostave po mestima
   danas: string;
   zauzeto: Record<string, number>;
   besplatna_dostava_od: number; // 0 = pravilo ne važi
@@ -736,6 +820,7 @@ export function proveriPrikupljeno(ulaz: PrikupljenaPolja, pravila: PravilaPorud
 
   // Datum
   let datum: ProveraDatuma | null = null;
+  let kratakRok: { i: number; redovan: string } | null = null; // upozorenje koje se dopunjava kad se zna mesto
   if (!ulaz.datum_isporuke) {
     fali.push({ polje: "datum_isporuke", razlog: "Nedostaje datum isporuke." });
   } else {
@@ -750,6 +835,7 @@ export function proveriPrikupljeno(ulaz: PrikupljenaPolja, pravila: PravilaPorud
       fali.push({ polje: "datum_isporuke", razlog: `${poruke[datum.razlog ?? "neispravan"]}${predlog ? ` Najraniji mogući datum: ${predlog}.` : ""}` });
     } else if (datum.razlog === "kratak_rok") {
       const redovan = datum.najraniji_moguci ? ` Najraniji datum po redovnom roku: ${datum.najraniji_moguci}.` : "";
+      kratakRok = { i: upozorenja.length, redovan };
       upozorenja.push(
         `Rok je kraći od redovnog (najmanje ${pravila.min_dana_unapred} dana unapred): za ovaj datum porudžbina ide kao ZAHTEV, a da li može odlučuje vlasnica. Kupcu to reci jasno i ništa ne obećavaj.${redovan}`
       );
@@ -781,6 +867,29 @@ export function proveriPrikupljeno(ulaz: PrikupljenaPolja, pravila: PravilaPorud
       }
     }
     if (!ulaz.adresa) fali.push({ polje: "adresa", razlog: "Nedostaje adresa za dostavu." });
+    // Određeni dani dostave: za mesto iz termina, u njegovom periodu, dostava ide samo tog dana.
+    const mesto = p.grad ?? ulaz.grad;
+    if (mesto && datum?.ok && ulaz.datum_isporuke) {
+      const razlog = razlogTermina(pravila.termini_isporuke, mesto, ulaz.datum_isporuke, pravila.danas);
+      if (razlog) fali.push({ polje: "datum_isporuke", razlog });
+      // Traženi dan JESTE određeni dan dostave, ali je rok kratak: „najraniji redovan datum“
+      // u tom periodu ne važi za ovo mesto, pa se kupcu ne nudi.
+      else if (kratakRok?.redovan && daniDostave(pravila.termini_isporuke, mesto, ulaz.datum_isporuke)) {
+        upozorenja[kratakRok.i] = upozorenja[kratakRok.i].replace(
+          kratakRok.redovan,
+          ` Ovo je unapred određen dan dostave za ${mesto}: drugi datum u tom periodu ne nudi.`
+        );
+      }
+    } else if (mesto && !ulaz.datum_isporuke) {
+      // Datum još nije poznat: model treba da ga kaže kupcu, ne da ga pita.
+      for (const t of terminiZaMesto(pravila.termini_isporuke, mesto, pravila.danas)) {
+        if (t.datum < pravila.danas) continue;
+        upozorenja.push(
+          `Za dostavu u ${mesto} dan je unapred određen: ${danZaKupca(t.datum)} (važi za datume do ${datumZaKupca(t.vazi_do)}). ` +
+            "Reci to kupcu umesto da ga pitaš za datum; drugi dan u tom periodu ne nudiš."
+        );
+      }
+    }
   }
 
   // Kupac

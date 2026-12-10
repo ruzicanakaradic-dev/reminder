@@ -382,6 +382,8 @@ asistent_podesavanja = collection(C_ASIST_PODES, "asistent_podesavanja", [
     number("min_dana_unapred", only_int=True, min_val=0),  # 2 = pravilo 48h
     number("kapacitet_dnevno", only_int=True, min_val=0),  # 0 = ne proveravaj
     json_field("gradovi_dostave", max_size=20_000),  # ["Beograd", "Novi Sad"]
+    # određeni dani dostave: [{datum, vazi_od, vazi_do, mesta: ["Novi Sad", …]}] (datumi YYYY-MM-DD)
+    json_field("termini_isporuke", max_size=20_000),
     text("licno_preuzimanje_adresa"),
     text("dodatna_pravila", max_len=5000),
     text("poruka_potvrde", max_len=2000),    # šabloni: {ime}, {datum}, {proizvod}

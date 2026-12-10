@@ -13,8 +13,10 @@
 import { NAZIV_JEDINICE, OZNAKA_JEDINICE, razlogNeposlate, type AsistentPodesavanja, type KatalogStavka, type Poruka } from "@/lib/asistent/tipovi";
 import { mozeBitiSlika, OZNAKA_SLIKE, oznakaPriloga, type SlikaZaModel } from "@/lib/asistent/prilozi";
 import {
+  aktivniTermini,
   danasBeograd,
   danUNedelji,
+  danZaKupca,
   datumZaKupca,
   dobaDana,
   dodajDane,
@@ -107,7 +109,24 @@ function redKataloga(k: KatalogStavka): string {
 }
 
 // Blok 2: sve što je specifično za jednu korisnicu, a ne menja se od poruke do poruke.
-export function blokBiznisa(nazivBiznisa: string, p: AsistentPodesavanja): string {
+// Određeni dani dostave, kako ih model čita. Bez `danas` se navode svi (prošli se ne izbacuju).
+function redoviTermina(p: AsistentPodesavanja, danas?: string): string[] {
+  const termini = danas ? aktivniTermini(p.termini_isporuke, danas) : p.termini_isporuke ?? [];
+  if (termini.length === 0) return [];
+  return [
+    "- ODREĐENI DANI DOSTAVE (jače od redovnog roka i od svega što kupac predloži):",
+    ...termini.map((t) =>
+      danas && t.datum < danas
+        ? `  · ${t.mesta.join(", ")}: do ${datumZaKupca(t.vazi_do)} više nema dostave (određeni dan je prošao).`
+        : `  · ${t.mesta.join(", ")}: za datume od ${datumZaKupca(t.vazi_od)} do ${datumZaKupca(t.vazi_do)} dostava ide samo ${danZaKupca(t.datum)}.`
+    ),
+    "  Čim znaš da je dostava u neko od tih mesta, sam reci kupcu koji je dan dostave; ne pitaš ga za datum i ne nudiš drugi dan u tom periodu. " +
+      "Ako mu taj dan ne odgovara, može datum posle tog perioda (redovna pravila), lično preuzimanje, ili predaješ razgovor vlasnici. " +
+      "Za ostala mesta, lično preuzimanje i datume van perioda važe redovna pravila.",
+  ];
+}
+
+export function blokBiznisa(nazivBiznisa: string, p: AsistentPodesavanja, danas?: string): string {
   const aktivni = p.katalog.filter((k) => k.aktivan);
   const naziv = nazivBiznisa.trim();
   const delovi = [
@@ -127,6 +146,7 @@ export function blokBiznisa(nazivBiznisa: string, p: AsistentPodesavanja): strin
     p.min_dana_unapred > 0
       ? `- Redovan rok: porudžbina najmanje ${p.min_dana_unapred} dana unapred. Kraći rok samo kao zahtev koji odobrava vlasnica.`
       : "- Nema najkraćeg roka za porudžbinu.",
+    ...redoviTermina(p, danas),
   ];
   const dodatna = p.dodatna_pravila.trim();
   if (dodatna) delovi.push("", "DODATNA PRAVILA BIZNISA (napisala vlasnica)", dodatna);
@@ -192,7 +212,7 @@ export function blokDanas(sada: Date, s: StanjeRazgovora): string {
 export function sistemskiPrompt(u: { nazivBiznisa: string; podesavanja: AsistentPodesavanja; sada: Date; stanje: StanjeRazgovora }): BlokPrompta[] {
   return [
     { type: "text", text: PRAVILA, cache_control: { type: "ephemeral" } },
-    { type: "text", text: blokBiznisa(u.nazivBiznisa, u.podesavanja), cache_control: { type: "ephemeral" } },
+    { type: "text", text: blokBiznisa(u.nazivBiznisa, u.podesavanja, danasBeograd(u.sada)), cache_control: { type: "ephemeral" } },
     { type: "text", text: blokDanas(u.sada, u.stanje) },
   ];
 }

@@ -1094,3 +1094,32 @@ vlasnica odgovara. Šema baze se NE menja (koriste se postojeća polja `rezim` i
 - Lista i dalje vraća najviše 60 razgovora (`NAJVISE_RAZGOVORA`), bez strana; kad ih je toliko, ekran to kaže. Filter
   je zato i jedini put do razgovora starijih od 60 najskorijih.
 - Tab „Na čekanju“ nema filter: tamo je uvek malo nacrta i svi čekaju odluku.
+
+## Dodatak: određeni dani dostave (10. dec 2026)
+
+Pred slavu ili praznik vlasnica unapred odredi dan dostave po mestima (prvi slučaj: do 19.12.2026. Novi Sad i okolina
+17.12, Beograd i okolina 18.12). Asistent to do sada nije znao, pa je kupcu ponudio dan koji nije moguć.
+
+**Podatak**
+- Novo polje `asistent_podesavanja.termini_isporuke` (json): niz `{ datum, vazi_od, vazi_do, mesta[] }`, datumi `YYYY-MM-DD`.
+  Tip `TerminIsporuke` (`tipovi.ts`). Traži uvoz šeme (Merge uključen); dok polja nema, ostatak radi kao pre, a čuvanje
+  termina vraća jasnu poruku umesto da ih tiho izgubi (`sacuvajAsistentPodesavanja`).
+- Ekran: Asistent → Podešavanja → „Pravila porudžbine“ → „Određeni dani dostave“ (dan dostave, period, mesta sa spiska
+  gradova dostave).
+
+**Pravilo** (`validacija.ts`, čisto: `daniDostave`, `razlogTermina`, `terminiZaMesto`, `aktivniTermini`, `ocistiTermine`)
+- Za DOSTAVU u mesto iz termina, kad je traženi datum isporuke u periodu `vazi_od`–`vazi_do`, dozvoljen je samo `datum`
+  (više termina za isto mesto u istom periodu = više dozvoljenih dana). Drugi datum u periodu je `fali` na
+  `datum_isporuke`, pa nacrt ne može na potvrdu; razlog kaže koji dan ponuditi.
+- Redovna pravila i dalje važe za: lično preuzimanje, mesta koja nisu ni u jednom terminu i datume van perioda
+  (odluka vlasnika, 10. dec 2026).
+- Određeni dan ne ukida redovan rok: ako je do njega manje od `min_dana_unapred`, porudžbina ide kao zahtev (`za_odluku`),
+  a „najraniji redovan datum“ se kupcu tada ne nudi. Dnevni kapacitet važi i za određeni dan.
+- Kad određeni dan prođe, a period još traje, dostave u to mesto do kraja perioda nema.
+
+**Model**
+- Deo o isporuci u promptu navodi aktivne termine (`blokBiznisa(…, danas)`); bez termina je prompt isti kao pre, pa keš ostaje.
+- `proveri_datum` prima i `grad` (neobavezno): za mesto iz termina vraća `ok: false, razlog: "termin"` sa danom koji treba
+  ponuditi. Kad mesto još nije poznato, uz odgovor ide napomena da datum zavisi od mesta dostave.
+- `sacuvaj_podatke`: dok datum nije unet, upozorenje kaže koji je dan dostave za to mesto (model ga kaže kupcu, ne pita).
+- Ako kupcu određeni dan ne odgovara: datum posle perioda, lično preuzimanje, ili predaja vlasnici.

@@ -213,6 +213,11 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
 - **Najmanja količina:** `min_kolicina` iz kataloga važi kad se poručuje SAMO taj proizvod. U porudžbini sa više proizvoda
   na kilogram dovoljno je da cela porudžbina ima bar toliko kg (1 kg minjona + 1 kg sitnih kolača uz minimum 2 kg prolazi);
   komad i kutija ostaju po proizvodu. Računa `proveriPrikupljeno`, model manju količinu ne odbija sam.
+- **Određeni dani dostave:** `asistent_podesavanja.termini_isporuke` (json niz `{ datum, vazi_od, vazi_do, mesta[] }`, `TerminIsporuke`);
+  ekran Podešavanja → „Određeni dani dostave“. Za DOSTAVU u mesto iz termina, kad je traženi datum u periodu, dozvoljen je samo taj dan
+  (`daniDostave`/`razlogTermina` u `validacija.ts`; drugi datum je `fali`, nacrt ne može na potvrdu). Lično preuzimanje, mesta van
+  termina i datumi van perioda idu po redovnim pravilima. Model termine vidi u delu o isporuci (`blokBiznisa(…, danas)`), a
+  `proveri_datum` prima i `grad` (razlog `termin`). Redovan rok i kapacitet važe i za određeni dan.
 - **Zahtev za vlasnicu:** datum pre redovnog roka (`min_dana_unapred`), mesto dostave van spiska i velika porudžbina
   (ukupno preko `PRAG_VELIKE_PORUDZBINE_KG` = 5 kg) se NE odbijaju i NE predaju: nacrt ide vlasnici sa
   `podaci.za_odluku` (šta odstupa), a model kupcu ništa ne obećava. Odmah se predaju venčanje, krštenje i firma.
