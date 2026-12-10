@@ -4,7 +4,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { KatalogStavka, PrikupljenaPolja } from "@/lib/asistent/tipovi";
 import {
+  aktivniTermini,
   bezKvacica,
+  daniDostave,
   danasBeograd,
   danUNedelji,
   datumZaKupca,
@@ -15,8 +17,12 @@ import {
   nadjiGrad,
   nadjiProizvod,
   ocistiKatalog,
+  ocistiPodesavanja,
+  ocistiTermine,
+  podesavanjaIzZapisa,
   proveriDatum,
   proveriPrikupljeno,
+  razlogTermina,
   rokPotvrde,
   spojiPrikupljeno,
   uRadnomVremenu,
@@ -514,4 +520,102 @@ test("nadjiProizvod: „sitni kolači“ je jedan proizvod kad je miks jedini ak
   assert.deepEqual(minjoni.vrsta === "nejasno" ? minjoni.predlozi.map((k) => k.naziv).sort() : [], ["Domaći čokoladni minjoni", "Miks minjoni (Classic)"]);
   const mini = nadjiProizvod(katalog, "mini torta");
   assert.equal(mini.vrsta === "nadjen" ? mini.stavka.naziv : mini.vrsta, "Mini torta");
+});
+
+// ── Određeni dani dostave ──────────────────────────────────────────
+// Primer: pred slavu, do 19.12. dostava u Novi Sad ide samo 17.12, a u Beograd samo 18.12.
+
+const TERMINI = [
+  { datum: "2026-12-17", vazi_od: "2026-12-10", vazi_do: "2026-12-19", mesta: ["Novi Sad", "Petrovaradin"] },
+  { datum: "2026-12-18", vazi_od: "2026-12-10", vazi_do: "2026-12-19", mesta: ["Beograd"] },
+];
+const SA_TERMINIMA: PravilaPorudzbine = { ...PRAVILA, danas: "2026-12-10", termini_isporuke: TERMINI, gradovi_dostave: ["Beograd", "Novi Sad", "Petrovaradin", "Inđija"] };
+const PORUDZBINA: PrikupljenaPolja = {
+  stavke: [{ naziv: "Reforma", kolicina: 2, jedinica: "kg" }],
+  nacin: "dostava", grad: "Novi Sad", adresa: "Bulevar 1", ime: "Pera", telefon: "0641234567",
+};
+const faliDatum = (p: PrikupljenaPolja, pravila = SA_TERMINIMA) =>
+  proveriPrikupljeno(p, pravila).fali.filter((f) => f.polje === "datum_isporuke").map((f) => f.razlog);
+
+test("termini: u periodu dostava u mesto ide samo određenog dana", () => {
+  assert.deepEqual(daniDostave(TERMINI, "Novi Sad", "2026-12-15"), { dani: ["2026-12-17"], vazi_do: "2026-12-19" });
+  assert.deepEqual(daniDostave(TERMINI, "novi sad", "2026-12-17"), { dani: ["2026-12-17"], vazi_do: "2026-12-19" });
+  assert.deepEqual(daniDostave(TERMINI, "Beograd", "2026-12-19"), { dani: ["2026-12-18"], vazi_do: "2026-12-19" });
+  // mesto bez termina, datum van perioda i prazan spisak → redovna pravila
+  assert.equal(daniDostave(TERMINI, "Inđija", "2026-12-15"), null);
+  assert.equal(daniDostave(TERMINI, "Novi Sad", "2026-12-20"), null);
+  assert.equal(daniDostave(TERMINI, "Novi Sad", "2026-12-09"), null);
+  assert.equal(daniDostave(undefined, "Novi Sad", "2026-12-15"), null);
+  assert.equal(daniDostave(TERMINI, "", "2026-12-15"), null);
+
+  // 15.12. za Novi Sad ne može: nudi se 17.12; određeni dan prolazi
+  assert.match(razlogTermina(TERMINI, "Novi Sad", "2026-12-15", "2026-12-10") ?? "", /ide samo 17\.12\.2026\. \(četvrtak\)[\s\S]*posle 19\.12\.2026\./);
+  assert.equal(razlogTermina(TERMINI, "Novi Sad", "2026-12-17", "2026-12-10"), null);
+  assert.equal(razlogTermina(TERMINI, "Inđija", "2026-12-15", "2026-12-10"), null);
+  // 18.12: dan za Novi Sad je prošao, a period još traje → do 19.12. nema dostave
+  assert.match(razlogTermina(TERMINI, "Novi Sad", "2026-12-19", "2026-12-18") ?? "", /više nema dostave u Novi Sad/);
+  // dva termina za isto mesto u istom periodu = dva dozvoljena dana
+  const dva = [...TERMINI, { datum: "2026-12-19", vazi_od: "2026-12-10", vazi_do: "2026-12-19", mesta: ["Novi Sad"] }];
+  assert.deepEqual(daniDostave(dva, "Novi Sad", "2026-12-15")?.dani, ["2026-12-17", "2026-12-19"]);
+  assert.match(razlogTermina(dva, "Novi Sad", "2026-12-15", "2026-12-10") ?? "", /17\.12\.2026\. \(četvrtak\) ili 19\.12\.2026\. \(subota\)/);
+
+  assert.equal(aktivniTermini(TERMINI, "2026-12-19").length, 2);
+  assert.equal(aktivniTermini(TERMINI, "2026-12-20").length, 0);
+});
+
+test("termini: porudžbina sa pogrešnim datumom ne može na potvrdu; preuzimanje i ostala mesta idu redovno", () => {
+  // 15.12. u Novi Sad → blokirano, sa danom koji treba ponuditi
+  const lose = proveriPrikupljeno({ ...PORUDZBINA, datum_isporuke: "2026-12-15" }, SA_TERMINIMA);
+  assert.equal(lose.fali.length, 1);
+  assert.match(lose.fali[0].razlog, /Dostava u Novi Sad za datume do 19\.12\.2026\. ide samo 17\.12\.2026\. \(četvrtak\)/);
+  // 17.12. u Novi Sad → prolazi
+  assert.deepEqual(faliDatum({ ...PORUDZBINA, datum_isporuke: "2026-12-17" }), []);
+  // Beograd ima svoj dan
+  assert.match(faliDatum({ ...PORUDZBINA, grad: "beograd", datum_isporuke: "2026-12-17" })[0], /ide samo 18\.12\.2026\. \(petak\)/);
+  assert.deepEqual(faliDatum({ ...PORUDZBINA, grad: "Beograd", datum_isporuke: "2026-12-18" }), []);
+  // mesto bez termina, lično preuzimanje i datum posle perioda → redovna pravila
+  assert.deepEqual(faliDatum({ ...PORUDZBINA, grad: "Inđija", datum_isporuke: "2026-12-15" }), []);
+  assert.deepEqual(faliDatum({ ...PORUDZBINA, nacin: "preuzimanje", grad: undefined, adresa: undefined, datum_isporuke: "2026-12-15" }), []);
+  assert.deepEqual(faliDatum({ ...PORUDZBINA, datum_isporuke: "2026-12-22" }), []);
+  // bez termina u podešavanjima ništa se ne menja
+  assert.deepEqual(faliDatum({ ...PORUDZBINA, datum_isporuke: "2026-12-15" }, { ...SA_TERMINIMA, termini_isporuke: [] }), []);
+  assert.deepEqual(faliDatum({ ...PORUDZBINA, datum_isporuke: "2026-12-15" }, { ...PRAVILA, danas: "2026-12-10" }), []);
+});
+
+test("termini: dok datum nije poznat model dobija dan koji treba da kaže; kratak rok ostaje zahtev", () => {
+  const bezDatuma = proveriPrikupljeno(PORUDZBINA, SA_TERMINIMA);
+  assert.ok(bezDatuma.upozorenja.some((u) => /Za dostavu u Novi Sad dan je unapred određen: 17\.12\.2026\. \(četvrtak\)/.test(u)));
+  assert.ok(!proveriPrikupljeno({ ...PORUDZBINA, grad: "Inđija" }, SA_TERMINIMA).upozorenja.some((u) => /unapred određen/.test(u)));
+
+  // kupac se javi 16.12. (redovan rok 2 dana): 17.12. je i dalje jedini dan, ali kao zahtev za vlasnicu
+  const kasno = proveriPrikupljeno({ ...PORUDZBINA, datum_isporuke: "2026-12-17" }, { ...SA_TERMINIMA, danas: "2026-12-16" });
+  assert.deepEqual(kasno.fali, []);
+  assert.equal(kasno.kratak_rok, true);
+  const upozorenje = kasno.upozorenja.find((u) => /ZAHTEV/.test(u)) ?? "";
+  assert.match(upozorenje, /unapred određen dan dostave za Novi Sad/);
+  assert.doesNotMatch(upozorenje, /Najraniji datum po redovnom roku/);
+});
+
+test("termini: čišćenje unosa sa forme i čitanje iz baze", () => {
+  const cisto = ocistiTermine([
+    { datum: "2026-12-18", vazi_od: "2026-12-10", vazi_do: "2026-12-19", mesta: ["beograd", "Beograd", " zemun "] },
+    { datum: "2026-12-17", vazi_od: "", vazi_do: "2026-12-15", mesta: ["novi sad"] }, // period se širi da obuhvati dan dostave
+    { datum: "", vazi_od: "2026-12-10", vazi_do: "", mesta: [] }, // prazan red
+    "nije red",
+  ]);
+  assert.deepEqual(cisto, [
+    { datum: "2026-12-17", vazi_od: "2026-12-17", vazi_do: "2026-12-17", mesta: ["Novi Sad"] },
+    { datum: "2026-12-18", vazi_od: "2026-12-10", vazi_do: "2026-12-19", mesta: ["Beograd", "Zemun"] },
+  ]);
+  assert.deepEqual(ocistiTermine(null), []);
+  assert.deepEqual(ocistiTermine("x"), []);
+  // iz baze: nepotpun red se preskače; sa forme: korisnica dobija poruku
+  assert.deepEqual(ocistiTermine([{ datum: "2026-12-17", mesta: [] }, { datum: "17.12.", mesta: ["Beograd"] }]), []);
+  assert.throws(() => ocistiTermine([{ datum: "2026-12-17", mesta: [] }], true), /nije izabrano nijedno mesto/);
+  assert.throws(() => ocistiTermine([{ datum: "", vazi_do: "2026-12-19", mesta: ["Beograd"] }], true), /izaberi dan dostave/);
+
+  // kroz podešavanja: forma čuva termine, a red iz baze bez tog polja daje prazan spisak
+  const unos = ocistiPodesavanja({ termini_isporuke: [{ datum: "2026-12-17", vazi_od: "2026-12-10", vazi_do: "2026-12-19", mesta: ["Novi Sad"] }] });
+  assert.deepEqual(unos.termini_isporuke, [{ datum: "2026-12-17", vazi_od: "2026-12-10", vazi_do: "2026-12-19", mesta: ["Novi Sad"] }]);
+  assert.deepEqual(podesavanjaIzZapisa({}).termini_isporuke, []);
 });

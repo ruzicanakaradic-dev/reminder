@@ -25,6 +25,11 @@ export type KatalogStavka = {
 
 export type RezimRada = "uvek" | "van_radnog_vremena";
 
+// Unapred određen dan dostave za grupu mesta (pred slavu, praznik…): za datume isporuke
+// od `vazi_od` do `vazi_do` dostava u `mesta` ide samo dana `datum`. Lično preuzimanje,
+// ostala mesta i datumi van perioda idu po redovnim pravilima.
+export type TerminIsporuke = { datum: string; vazi_od: string; vazi_do: string; mesta: string[] };
+
 export type AsistentPodesavanja = {
   ukljucen: boolean; // glavni prekidač
   rezim_rada: RezimRada;
@@ -34,6 +39,7 @@ export type AsistentPodesavanja = {
   min_dana_unapred: number; // redovan rok; kraći rok se ne odbija nego ide vlasnici kao zahtev
   kapacitet_dnevno: number; // najviše porudžbina po danu; 0 = ne proveravaj
   gradovi_dostave: string[]; // mesto van spiska ide vlasnici kao zahtev; prazan spisak = nema dostave
+  termini_isporuke: TerminIsporuke[]; // određeni dani dostave po mestima; prazno = nema ih
   // Ono što kupac dobija kad izabere preuzimanje: mesto ili cela adresa, kako vlasnica upiše.
   // Asistent to prenosi doslovno; ime polja je ostalo iz vremena kad je ovde bila adresa.
   licno_preuzimanje_adresa: string;
@@ -64,6 +70,7 @@ export const DEFAULT_ASISTENT_PODESAVANJA: AsistentPodesavanja = {
   min_dana_unapred: 2,
   kapacitet_dnevno: 0,
   gradovi_dostave: [],
+  termini_isporuke: [],
   licno_preuzimanje_adresa: "",
   dodatna_pravila: "",
   poruka_potvrde:

@@ -71,6 +71,11 @@ export async function sacuvajAsistentPodesavanja(
   // Red pravi samo server (seed / superuser): to je ujedno dozvola da asistent
   // za ovu korisnicu troši model. Bez reda nema šta da se sačuva.
   if (!postojeci) throw new KorisnickaGreska("Asistent još nije omogućen za ovaj nalog.");
-  const sacuvan = await pb.collection(KOLEKCIJA).update(postojeci.id, cisto);
-  return podesavanjaIzZapisa(sacuvan as Rec);
+  const sacuvan = (await pb.collection(KOLEKCIJA).update(postojeci.id, cisto)) as Rec;
+  // Polje koje baza još nema PocketBase tiho preskoči: bez ove provere bi ekran
+  // rekao „Sačuvano“, a određeni dani dostave bi nestali.
+  if (cisto.termini_isporuke.length > 0 && sacuvan.termini_isporuke === undefined) {
+    throw new KorisnickaGreska("Određeni dani dostave još ne mogu da se sačuvaju: baza nema to polje. Ostalo je sačuvano; javi administratoru da uveze šemu.");
+  }
+  return podesavanjaIzZapisa(sacuvan);
 }

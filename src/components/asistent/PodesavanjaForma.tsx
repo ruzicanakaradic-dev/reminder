@@ -32,6 +32,9 @@ type Red = {
   aktivan: boolean;
 };
 
+// Određen dan dostave u formi; `kljuc` je stabilan React key.
+type RedTermina = { kljuc: string; datum: string; vazi_od: string; vazi_do: string; mesta: string[] };
+
 type Forma = {
   ukljucen: boolean;
   rezim_rada: RezimRada;
@@ -41,6 +44,7 @@ type Forma = {
   min_dana: string;
   kapacitet: string;
   gradovi: string[];
+  termini: RedTermina[];
   adresa: string;
   pravila: string;
   poruka_potvrde: string;
@@ -70,6 +74,7 @@ function uFormu(p: AsistentPodesavanja): Forma {
     min_dana: String(p.min_dana_unapred),
     kapacitet: String(p.kapacitet_dnevno),
     gradovi: p.gradovi_dostave,
+    termini: (p.termini_isporuke ?? []).map((t, i) => ({ kljuc: `s${i}`, datum: t.datum, vazi_od: t.vazi_od, vazi_do: t.vazi_do, mesta: t.mesta })),
     adresa: p.licno_preuzimanje_adresa,
     pravila: p.dodatna_pravila,
     poruka_potvrde: p.poruka_potvrde,
@@ -96,6 +101,7 @@ function uUnos(f: Forma): SirovUnosPodesavanja {
     min_dana_unapred: f.min_dana,
     kapacitet_dnevno: f.kapacitet,
     gradovi_dostave: f.gradovi,
+    termini_isporuke: f.termini.map((t) => ({ datum: t.datum, vazi_od: t.vazi_od, vazi_do: t.vazi_do, mesta: t.mesta })),
     licno_preuzimanje_adresa: f.adresa,
     dodatna_pravila: f.pravila,
     poruka_potvrde: f.poruka_potvrde,
@@ -150,6 +156,7 @@ export function PodesavanjaForma({
   const [otvoren, setOtvoren] = useState<string | null>(null); // kljuc reda koji se menja
   const [zaBrisanje, setZaBrisanje] = useState<string | null>(null);
   const [noviGrad, setNoviGrad] = useState("");
+  const brojacTermina = useRef(0);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [tone, setTone] = useState<"ok" | "warn">("ok");
@@ -200,6 +207,18 @@ export function PodesavanjaForma({
     const dodati = novi.filter((g) => !postoji.has(g.toLowerCase()));
     izmeni({ gradovi: [...f.gradovi, ...dodati] });
     setNoviGrad("");
+  }
+
+  function izmeniTermin(kljuc: string, patch: Partial<RedTermina>) {
+    setF((prev) => ({ ...prev, termini: prev.termini.map((t) => (t.kljuc === kljuc ? { ...t, ...patch } : t)) }));
+    setMsg(null);
+  }
+  function dodajTermin() {
+    brojacTermina.current += 1;
+    // period podrazumevano počinje danas; „važi do“ i dan dostave bira korisnica
+    const d = new Date();
+    const danas = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    izmeni({ termini: [...f.termini, { kljuc: `n${brojacTermina.current}`, datum: "", vazi_od: danas, vazi_do: "", mesta: [] }] });
   }
 
   async function sacuvaj() {
@@ -464,7 +483,10 @@ export function PodesavanjaForma({
                 <span key={g} className="tag" style={{ cursor: "default" }}>
                   {g}
                   <button type="button" aria-label={`Ukloni ${g}`} className="cursor-pointer -mr-1 p-0.5"
-                    onClick={() => izmeni({ gradovi: f.gradovi.filter((x) => x !== g) })}>
+                    onClick={() => izmeni({
+                      gradovi: f.gradovi.filter((x) => x !== g),
+                      termini: f.termini.map((t) => ({ ...t, mesta: t.mesta.filter((x) => x !== g) })),
+                    })}>
                     <X size={14} />
                   </button>
                 </span>
@@ -481,6 +503,60 @@ export function PodesavanjaForma({
               <Plus size={16} /> Dodaj
             </button>
           </div>
+        </div>
+
+        <div className="space-y-2">
+          <div className="label">Određeni dani dostave</div>
+          <p className="text-xs text-muted">
+            Pred slavu ili praznik: za izabrana mesta dostava ide samo jednog dana. Asistent kupcu sam kaže taj dan i ne prihvata
+            drugi datum u tom periodu. Lično preuzimanje, ostala mesta i datumi van perioda idu po redovnim pravilima.
+          </p>
+          {f.termini.map((t, i) => (
+            <div key={t.kljuc} className="rounded-[10px] p-3 space-y-3" style={{ border: "1px solid var(--divider)" }}>
+              <div className="grid sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="label" htmlFor={`termin-datum-${t.kljuc}`}>Dan dostave</label>
+                  <input id={`termin-datum-${t.kljuc}`} type="date" className="input w-full" value={t.datum}
+                    onChange={(e) => izmeniTermin(t.kljuc, { datum: e.target.value })} />
+                </div>
+                <div>
+                  <label className="label" htmlFor={`termin-od-${t.kljuc}`}>Važi za datume od</label>
+                  <input id={`termin-od-${t.kljuc}`} type="date" className="input w-full" value={t.vazi_od}
+                    onChange={(e) => izmeniTermin(t.kljuc, { vazi_od: e.target.value })} />
+                </div>
+                <div>
+                  <label className="label" htmlFor={`termin-do-${t.kljuc}`}>do</label>
+                  <input id={`termin-do-${t.kljuc}`} type="date" className="input w-full" value={t.vazi_do}
+                    onChange={(e) => izmeniTermin(t.kljuc, { vazi_do: e.target.value })} />
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-muted mb-1.5">Mesta za koja važi (dodirni da izabereš)</div>
+                {f.gradovi.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {f.gradovi.map((g) => {
+                      const izabran = t.mesta.includes(g);
+                      return (
+                        <button key={g} type="button" aria-pressed={izabran} className={`tag ${izabran ? "tag-active" : ""}`}
+                          onClick={() => izmeniTermin(t.kljuc, { mesta: izabran ? t.mesta.filter((x) => x !== g) : [...t.mesta, g] })}>
+                          {g}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted">Prvo dodaj gradove u koje dostavljaš.</p>
+                )}
+              </div>
+              <button type="button" className="btn btn-ghost text-sm text-[var(--brand)]" aria-label={`Obriši dan dostave ${i + 1}`}
+                onClick={() => izmeni({ termini: f.termini.filter((x) => x.kljuc !== t.kljuc) })}>
+                <Trash2 size={15} /> Obriši
+              </button>
+            </div>
+          ))}
+          <button type="button" onClick={dodajTermin} className="btn btn-secondary text-sm">
+            <Plus size={16} /> Dodaj dan dostave
+          </button>
         </div>
 
         <div>

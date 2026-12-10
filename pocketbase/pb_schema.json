@@ -1195,6 +1195,16 @@
         "maxSize": 20000
       },
       {
+        "id": "json2418475868",
+        "name": "termini_isporuke",
+        "type": "json",
+        "system": false,
+        "hidden": false,
+        "presentable": false,
+        "required": false,
+        "maxSize": 20000
+      },
+      {
         "id": "text0000082",
         "name": "licno_preuzimanje_adresa",
         "type": "text",

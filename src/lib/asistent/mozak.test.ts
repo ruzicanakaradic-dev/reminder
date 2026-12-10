@@ -355,3 +355,20 @@ test("pre slanja: odgovor se ne šalje ako se vlasnica javila dok je asistent pi
   assert.notEqual(porukeZaModel([kupac]), null);
   assert.equal(porukeZaModel([kupac, vlasnica]), null);
 });
+
+test("prompt: određeni dani dostave stoje u delu o isporuci; prošli se ne pominju", () => {
+  const termini = [
+    { datum: "2026-12-17", vazi_od: "2026-12-10", vazi_do: "2026-12-19", mesta: ["Novi Sad", "Petrovaradin"] },
+    { datum: "2026-12-18", vazi_od: "2026-12-10", vazi_do: "2026-12-19", mesta: ["Beograd"] },
+  ];
+  const sa = blokBiznisa("X", { ...P, termini_isporuke: termini }, "2026-12-10");
+  assert.match(sa, /ODREĐENI DANI DOSTAVE/);
+  assert.match(sa, /Novi Sad, Petrovaradin: za datume od 10\.12\.2026\. do 19\.12\.2026\. dostava ide samo 17\.12\.2026\. \(četvrtak\)/);
+  assert.match(sa, /Beograd: [^\n]* samo 18\.12\.2026\. \(petak\)/);
+  assert.match(sa, /sam reci kupcu koji je dan dostave/);
+  // dan za Novi Sad je prošao, period još traje
+  assert.match(blokBiznisa("X", { ...P, termini_isporuke: termini }, "2026-12-18"), /Novi Sad, Petrovaradin: do 19\.12\.2026\. više nema dostave/);
+  // posle perioda i bez termina prompt je isti kao ranije (keš ostaje)
+  assert.equal(blokBiznisa("X", { ...P, termini_isporuke: termini }, "2026-12-20"), blokBiznisa("X", P));
+  assert.equal(blokBiznisa("X", P, "2026-12-10"), blokBiznisa("X", P));
+});
