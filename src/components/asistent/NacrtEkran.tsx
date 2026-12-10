@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState, useTransition } from "react";
-import { AlertTriangle, ArrowLeft, Check, Copy, Hand, Loader2, MessageCircle, RotateCcw, X } from "lucide-react";
-import { odbijNacrtAction, potvrdiNacrtAction, rezimRazgovoraAction } from "@/app/asistent/actions";
+import { AlertTriangle, ArrowLeft, Check, Copy, Hand, Loader2, MessageCircle, RefreshCw, RotateCcw, X } from "lucide-react";
+import { dopuniNacrtIzPrepiskeAction, odbijNacrtAction, potvrdiNacrtAction, rezimRazgovoraAction } from "@/app/asistent/actions";
 import { OrderForm } from "@/components/OrderForm";
 import { ASISTENT_PROMENA } from "@/components/asistent/AsistentNav";
 import type { IshodOdbijanja, IshodPotvrde, Isporuka, PorukeOdbijanja } from "@/lib/asistent/nacrti";
@@ -27,6 +27,7 @@ export type NacrtZaEkran = {
   order_id: string | null;
   razlog_odbijanja: string | null;
   stiglo: string; // „pre 5 min“
+  izmenjen: string; // kad su podaci nacrta poslednji put menjani (forma se tada učitava iznova)
 };
 
 export type RazgovorZaEkran = {
@@ -68,6 +69,26 @@ export function NacrtEkran({
   const zaOdluku = p?.za_odluku ?? [];
   const prilozi = p?.prilozi ?? [];
   const order = useMemo(() => (p ? nacrtKaoPorudzbina(p) : null), [p]);
+
+  // „Dopuni iz prepiske“: server ponovo pročita celu prepisku (i ono što je
+  // dogovoreno ručno) i upiše podatke u ovaj nacrt. Traje nekoliko sekundi.
+  const [dopunjava, startDopune] = useTransition();
+  const [greskaDopune, setGreskaDopune] = useState<string | null>(null);
+  const [dopunjeno, setDopunjeno] = useState(false);
+  function dopuniIzPrepiske() {
+    setGreskaDopune(null);
+    setDopunjeno(false);
+    startDopune(async () => {
+      try {
+        const res = await dopuniNacrtIzPrepiskeAction(nacrt.id);
+        if (!res.ok) return setGreskaDopune(res.greska);
+        setDopunjeno(true);
+        router.refresh();
+      } catch (e) {
+        setGreskaDopune(razumljivaPoruka(e));
+      }
+    });
+  }
 
   const osvezi = useCallback(() => {
     window.dispatchEvent(new Event(ASISTENT_PROMENA));
@@ -222,9 +243,36 @@ export function NacrtEkran({
         </div>
       )}
 
+      {/* ── Dopuna iz prepiske (dogovor je nastavljen posle nacrta, ili završen ručno) ── */}
+      {status === "na_cekanju" && !test && razgovor?.kanal === "instagram" && (
+        <div className="card p-4 space-y-2">
+          <div className="text-sm font-bold text-ink">Fale podaci iz razgovora?</div>
+          <p className="text-sm text-muted">
+            Ako je dogovor nastavljen posle ovog nacrta, ili je završen ručno, podaci mogu ponovo da se pročitaju iz cele prepiske. Ono što je
+            izmenjeno u formi ispod, a nije potvrđeno, biće zamenjeno.
+          </p>
+          <button type="button" onClick={dopuniIzPrepiske} disabled={dopunjava} className="btn btn-secondary text-sm">
+            {dopunjava ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />} {dopunjava ? "Čitam prepisku…" : "Dopuni iz prepiske"}
+          </button>
+          {dopunjeno && !dopunjava && (
+            <div role="status" className="text-sm flex items-start gap-2 text-ink">
+              <Check size={16} className="mt-0.5 shrink-0" style={{ color: "var(--brand)" }} />
+              <span>Nacrt je dopunjen iz prepiske. Proveri podatke pre potvrde.</span>
+            </div>
+          )}
+          {greskaDopune && (
+            <div role="alert" className="text-sm flex items-start gap-2" style={{ color: "var(--brand)" }}>
+              <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+              <span>{greskaDopune}</span>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* ── Nacrt: forma (čeka) ili sažetak (rešeno) ── */}
       {status === "na_cekanju" && order ? (
         <OrderForm
+          key={nacrt.izmenjen}
           order={order}
           customers={customers}
           products={products}

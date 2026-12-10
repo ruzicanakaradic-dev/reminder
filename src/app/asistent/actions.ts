@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { imaAsistenta, sacuvajAsistentPodesavanja } from "@/lib/asistent/podesavanja";
 import {
+  dopuniNacrtIzPrepiske,
   odbijNacrt,
   postaviRezimRazgovora,
   potvrdiNacrt,
@@ -86,6 +87,16 @@ export async function odbijNacrtAction(
     revalidatePath("/");
     revalidatePath("/asistent");
     return ishod;
+  });
+}
+
+// DOPUNI IZ PREPISKE: nacrt koji čeka dobija podatke pročitane iz cele prepiske.
+export async function dopuniNacrtIzPrepiskeAction(id: string): Promise<Rezultat<true>> {
+  return pokusaj("dopuniNacrtIzPrepiske", async () => {
+    await dopuniNacrtIzPrepiske(String(id));
+    revalidatePath("/");
+    revalidatePath("/asistent");
+    return true as const;
   });
 }
 

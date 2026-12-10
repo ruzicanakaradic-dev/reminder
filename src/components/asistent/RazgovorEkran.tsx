@@ -51,7 +51,7 @@ export function RazgovorEkran({
   prozorOtvoren: boolean;
   kupacPisao: string | null; // „pre 2 h“
   nacrtId: string | null;
-  prikupljeno: string; // šta je asistent prikupio („Reforma 2 kg · 12.12.2026.“); "" = ništa
+  prikupljeno: string; // šta je asistent zapisao („Reforma 2 kg · 12.12.2026.“); "" = ništa
   poruke: PorukaURazgovoru[];
 }) {
   const router = useRouter();
@@ -63,6 +63,7 @@ export function RazgovorEkran({
   const [greska, setGreska] = useState<string | null>(null);
   const [greskaNacrta, setGreskaNacrta] = useState<string | null>(null);
   const [radi, start] = useTransition();
+  const [citaPrepisku, setCitaPrepisku] = useState(false);
   const [kopirano, setKopirano] = useState<string | null>(null);
   const dno = useRef<HTMLDivElement>(null);
 
@@ -95,16 +96,23 @@ export function RazgovorEkran({
     });
   }
 
-  // Asistent nije poslao nacrt (predao je razgovor, stao na pola…): nacrt se
-  // pravi od prikupljenog, a potvrđuje na ekranu nacrta, kao i svaki drugi.
+  // Asistent nije poslao nacrt (predao je razgovor, stao na pola, ili je dogovor
+  // završen ručno): server ponovo pročita celu prepisku, pa napravi nacrt. To
+  // traje nekoliko sekundi. Potvrda ide na ekranu nacrta, kao i za svaki drugi.
   function napraviNacrt() {
     setGreskaNacrta(null);
+    setCitaPrepisku(true);
     start(async () => {
       try {
         const res = await napraviNacrtIzRazgovoraAction(id);
-        if (!res.ok) return setGreskaNacrta(res.greska);
+        if (!res.ok) {
+          setCitaPrepisku(false);
+          return setGreskaNacrta(res.greska);
+        }
+        // Dugme ostaje u stanju „Čitam prepisku…“ dok se ne otvori ekran nacrta.
         router.push(`/asistent/nacrt/${res.data}`);
       } catch (e) {
+        setCitaPrepisku(false);
         setGreskaNacrta(razumljivaPoruka(e));
       }
     });
@@ -130,6 +138,9 @@ export function RazgovorEkran({
       }
     });
   }
+
+  // Nacrt može da se napravi i kad asistent ništa nije zapisao: dovoljno je da je kupac nešto napisao.
+  const kupacJePisao = poruke.some((m) => m.smer === "kupac");
 
   const opis =
     rezim === "bot"
@@ -198,14 +209,21 @@ export function RazgovorEkran({
         </div>
       </div>
 
-      {!nacrtId && prikupljeno && (
+      {!nacrtId && (prikupljeno || kupacJePisao) && (
         <div className="card p-4 space-y-2">
           <div className="text-sm font-bold text-ink">Nacrt porudžbine još nije napravljen</div>
           <p className="text-sm text-muted break-words">
-            Iz razgovora je prikupljeno: <span className="text-ink">{prikupljeno}</span>. Napravi nacrt, dopuni šta fali i potvrdi porudžbinu.
+            {prikupljeno && (
+              <>
+                Asistent je do sada zapisao: <span className="text-ink">{prikupljeno}</span>.{" "}
+              </>
+            )}
+            Kad napraviš nacrt, podaci o porudžbini se čitaju iz cele prepiske, i ono što je dogovoreno ručno. Zatim dopuni šta fali i potvrdi
+            porudžbinu.
           </p>
           <button type="button" onClick={napraviNacrt} disabled={radi} className="btn btn-primary text-sm">
-            {radi ? <Loader2 size={16} className="animate-spin" /> : <ClipboardList size={16} />} Napravi nacrt
+            {citaPrepisku ? <Loader2 size={16} className="animate-spin" /> : <ClipboardList size={16} />}{" "}
+            {citaPrepisku ? "Čitam prepisku…" : "Napravi nacrt"}
           </button>
           {greskaNacrta && (
             <div role="alert" className="text-sm flex items-start gap-2" style={{ color: "var(--brand)" }}>

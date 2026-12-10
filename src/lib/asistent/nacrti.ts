@@ -16,8 +16,11 @@ import {
   type Rec,
 } from "@/lib/asistent/db";
 import { DANA_PRETRAGE, danasBeograd, dodajDane, podesavanjaIzZapisa } from "@/lib/asistent/validacija";
+import { porukaBezDopune } from "@/lib/asistent/izvlacenje-pravila";
+import { nacrtIzPrepiske } from "@/lib/asistent/razgovori";
 import {
   MAX_PORUKA_KUPCU,
+  UVOD_DOPUNJENOG_NACRTA,
   jeTestNacrt,
   popuniSablon,
   porukaOdbijanja,
@@ -304,6 +307,25 @@ export async function potvrdiNacrt(id: string, forma: OrderInput): Promise<Ishod
     novaPorudzbina: true,
   });
   return { orderId: order.id, redniBroj: order.redni_broj, poruka, isporuka, upozorenje };
+}
+
+// DOPUNI IZ PREPISKE: nacrt koji već čeka (poslao ga je asistent, ili je napravljen
+// ručno pre nego što je dogovor završen) dobija podatke iz cele prepiske, i ono
+// što je vlasnica dogovorila sama. I dalje je samo nacrt: potvrda ide posebno.
+// Ako prepiska ne može da se pročita, nacrt se ne dira.
+export async function dopuniNacrtIzPrepiske(id: string): Promise<void> {
+  const { pb } = await pbUser();
+  const z = await obavezanNacrt(pb, id);
+  moraDaCeka(z);
+  if (z.test || !z.razgovor || z.razgovor.kanal !== "instagram") throw new KorisnickaGreska("Ovaj nacrt ne može da se dopuni iz prepiske.");
+  const ctx = await pbUserVerified();
+  if (!ctx) throw new KorisnickaGreska("Prijava je istekla. Prijavi se ponovo.");
+  const { citanje, nacrt } = await nacrtIzPrepiske(ctx.userId, z.razgovor, UVOD_DOPUNJENOG_NACRTA);
+  if (citanje.status !== "procitano" || !nacrt) throw new KorisnickaGreska(porukaBezDopune(citanje));
+  // Čitanje traje nekoliko sekundi: nacrt je za to vreme mogao da bude potvrđen ili odbijen.
+  moraDaCeka(await obavezanNacrt(pb, id));
+  await pb.collection(NACRTI).update(id, { podaci: nacrt.podaci, okvirna_cena: nacrt.okvirna_cena ?? 0 });
+  await upisiPoruku(ctx.userId, z.razgovor.id, { smer: "sistem", tekst: "Nacrt je dopunjen iz prepiske." });
 }
 
 export type UnosOdbijanja = { razlog: unknown; tekst: unknown; poruka: unknown };
