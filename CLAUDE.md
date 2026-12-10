@@ -120,6 +120,8 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
     korisnice, `pbUser()`), `obavestenja.ts` (push vlasnici),
   - `prilozi.ts` (ČISTO: vrste priloga, čuvanje u `poruke.prilozi`, oznake za model, koje slike smeju da se
     preuzmu) i `slike.ts` (mreža: preuzimanje kupčevih slika za model — samo Metini domeni, rok, veličina),
+  - `izvlacenje-pravila.ts` (ČISTO: prepiska kao tekst za model, uputstvo i šema alata `upisi_porudzbinu`, spajanje
+    pročitanog sa ranije zapisanim) i `izvlacenje.ts` (mreža: jedan poziv modela pre ručnog pravljenja nacrta),
   - `kanali/web.ts` (test chat),
   - `kanali/instagram-pravila.ts` (ČISTO: potpis webhooka, čitanje webhook poruke, echo, prozor 24 h, deljenje
     poruke na 1000 bajtova, OAuth `state`), `kanali/instagram.ts` (mreža: OAuth, Send API, veza, obnova tokena —
@@ -137,9 +139,14 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   Komentar ili pitanje uz priču ima reči i ostaje poruka.
 - **Kartica telefona:** Instagram od broja telefona u poruci pravi karticu i šalje je kao zaseban događaj (prilog
   `template`, bez adrese). To NIJE sadržaj kupca: parser je preskače, inače bi asistent predao razgovor umesto da pošalje nacrt.
-- **Nacrt iz razgovora:** kad asistent nije poslao nacrt (predao razgovor, stao na pola), `RazgovorEkran` nudi
-  „Napravi nacrt“ od `razgovori.prikupljeno` (`nacrtIzRazgovora` u `nacrt-pravila.ts`, sme da bude nepotpun; šta fali
-  piše u `za_odluku`). Potvrda i dalje ide samo na ekranu nacrta.
+- **Nacrt iz razgovora:** kad asistent nije poslao nacrt (predao razgovor, stao na pola, ili je vlasnica dogovor završila
+  ručno), `RazgovorEkran` nudi „Napravi nacrt“. Pre toga model jednom pročita CELU prepisku, i poruke vlasnice
+  (`procitajPrepisku` u `izvlacenje.ts`; čista pravila u `izvlacenje-pravila.ts`), pročitano prolazi `proveriPrikupljeno` i
+  čuva se u `razgovori.prikupljeno`, pa `nacrtIzRazgovora` (`nacrt-pravila.ts`) pravi nacrt (sme da bude nepotpun; šta fali
+  piše u `za_odluku`). Troši isti budžet; ako čitanje ne uspe, nacrt nastaje od ranije zapisanog, uz napomenu. Kupcu se ništa
+  ne šalje, a potvrda i dalje ide samo na ekranu nacrta. Nacrt koji već čeka dopunjava se istim čitanjem: „Dopuni iz
+  prepiske“ na `NacrtEkran` (`dopuniNacrtIzPrepiske` u `nacrti.ts`; ako čitanje ne uspe, nacrt se ne dira). Važi i za
+  razgovore započete ranije: čita se ono što je već u `poruke`.
 - **Ime kupca:** model oslovljava u vokativu („Hvala vam, Pero“), a u `sacuvaj_podatke` ime ostaje kako ga je kupac napisao.
   Server imena ne menja po padežima, pa podrazumevani šabloni poruka počinju sa „Poštovani, …“ (bez `{ime}` u obraćanju).
 - **Mesto preuzimanja:** `licno_preuzimanje_adresa` je ono što kupac dobija kad izabere lično preuzimanje (alat vraća `mesto_preuzimanja`);

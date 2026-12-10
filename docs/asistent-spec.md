@@ -1123,3 +1123,43 @@ Pred slavu ili praznik vlasnica unapred odredi dan dostave po mestima (prvi slu�
   ponuditi. Kad mesto još nije poznato, uz odgovor ide napomena da datum zavisi od mesta dostave.
 - `sacuvaj_podatke`: dok datum nije unet, upozorenje kaže koji je dan dostave za to mesto (model ga kaže kupcu, ne pita).
 - Ako kupcu određeni dan ne odgovara: datum posle perioda, lično preuzimanje, ili predaja vlasnici.
+
+## Dodatak: nacrt iz cele prepiske (10. dec 2026)
+
+**Problem.** „Napravi nacrt“ na ekranu razgovora je pravio nacrt samo od `razgovori.prikupljeno`, a to polje puni
+asistent dok sam vodi razgovor (`sacuvaj_podatke`). Kad vlasnica preuzme razgovor i dogovor završi ručno, ime, adresa,
+telefon, proizvodi i količine ostaju samo u porukama, pa je nacrt bio poluprazan (ili dugmeta nije ni bilo, ako asistent
+ništa nije zapisao).
+
+**Rešenje.** Pre pravljenja nacrta model JEDNOM pročita celu prepisku i upiše šta je dogovoreno (`procitajPrepisku`,
+`izvlacenje.ts`; čista pravila i testovi: `izvlacenje-pravila.ts`).
+- Čita se do 80 poslednjih poruka: kupca, asistenta i vlasnice (obe naše strane su „PRODAVAC“), uz sistemske beleške
+  („Porudžbina #… je potvrđena“ odvaja staru porudžbinu od nove). Ispred svake poruke je dan, datum i vreme po Beogradu,
+  da „u subotu“ može da se pretvori u datum. Odgovor koji kupac nije dobio se preskače; prilozi su samo oznake.
+- Model ima jedan alat, `upisi_porudzbinu`, sa istim poljima kao `sacuvaj_podatke`. `tool_choice` ostaje `auto` (prisilan
+  izbor alata noviji modeli odbijaju); ako model alat ne pozove, to je greška čitanja.
+- Prepiska ide kao korisnička poruka; sistemski deo je uputstvo + `blokBiznisa` (katalog, mesta), bez ičega što je kupac pisao.
+- Server je i dalje autoritet: pročitano se spaja sa ranije zapisanim (`dopuniPrikupljeno`; pročitano ima prednost, prazna
+  polja ništa ne brišu), prolazi `proveriPrikupljeno` (katalog, cena, grad, telefon, termini) i čuva se u
+  `razgovori.prikupljeno`. Nacrt se zatim pravi kao i ranije (`nacrtIzRazgovora`), sme da bude nepotpun, a potvrda ide samo
+  na ekranu nacrta. Cenu koju je vlasnica rekla kupcu model upisuje u napomenu; cena stavki je iz kataloga.
+- Kupcu se ništa ne šalje. Slike koje je kupac poslao posle preuzimanja ulaze u nacrt.
+
+**Trošak i greške.** Poziv troši isti mesečni brojač (`upisiTrosakBezbedno`); kad je budžet potrošen, model se ne zove.
+Rok je 20 s. Ako čitanje ne uspe (budžet, model, rok), nacrt se pravi od ranije zapisanog, uz napomenu u `za_odluku` da
+prepiska nije ponovo pročitana; ako ni toga nema, ekran kaže zašto (`porukaBezPodataka`). Radi i kad je asistent isključen
+(`ukljucen = false`): vlasnica je to sama zatražila, a red u `asistent_podesavanja` je i dalje uslov.
+
+**Ekran.** Kartica „Nacrt porudžbine još nije napravljen“ se vidi čim je kupac nešto napisao (ranije samo kad je asistent
+nešto zapisao). Dugme dok traje piše „Čitam prepisku…“ (nekoliko sekundi).
+
+**Nacrt koji već čeka** (poslao ga je asistent pa je dogovor nastavljen, ili je napravljen ručno pre ove izmene): na
+ekranu nacrta je „Dopuni iz prepiske“ (`dopuniNacrtIzPrepiske` u `nacrti.ts`, isto čitanje: `nacrtIzPrepiske` u
+`razgovori.ts`). Podaci nacrta se zamenjuju pročitanim (sa tokenom vlasnice, samo dok nacrt čeka; ne za test nacrt), forma
+se učitava iznova, a u `za_odluku` piše „Nacrt je dopunjen iz cele prepiske.“ Ako čitanje ne uspe, nacrt se NE dira.
+
+**Postojeći razgovori.** Ništa se ne prenosi i ne migrira: čita se ono što je već u `poruke` u trenutku klika, pa izmena
+važi za sve razgovore sa Instagrama, i one započete pre nje (poruke vlasnice pisane iz Instagrama su u bazi kao `ruzica`).
+
+**Nije provereno kroz pravi model** u razvoju (lokalno nema `ANTHROPIC_API_KEY`): pravila oko modela pokrivaju unit
+testovi, a prvo čitanje stvarne prepiske treba pogledati na produkciji (u logu: `[asistent] prepiska pročitana za nacrt: …`).

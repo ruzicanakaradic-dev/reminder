@@ -2,7 +2,7 @@ import "server-only";
 import { ClientResponseError } from "pocketbase";
 import { KorisnickaGreska } from "@/lib/greske";
 import { pbUser, pbUserVerified } from "@/lib/pb/server";
-import type { Poruka, Razgovor, RezimRazgovora } from "@/lib/asistent/tipovi";
+import type { NacrtPodaci, Poruka, Razgovor, RezimRazgovora } from "@/lib/asistent/tipovi";
 import {
   izmeniRazgovor,
   nacrtNaCekanju,
@@ -17,8 +17,10 @@ import {
 } from "@/lib/asistent/db";
 import { igStanje, posaljiKupcu, type IgStanje } from "@/lib/asistent/kanali/instagram";
 import { prozorOtvoren, rezimPosleRucnePoruke } from "@/lib/asistent/kanali/instagram-pravila";
+import { procitajPrepisku } from "@/lib/asistent/izvlacenje";
+import { napomenaCitanja, porukaBezPodataka, type IshodCitanja } from "@/lib/asistent/izvlacenje-pravila";
 import { MAX_PORUKA_KUPCU, imaPrikupljenog, nacrtIzRazgovora, sazetakPrikupljenog } from "@/lib/asistent/nacrt-pravila";
-import { DANA_PRETRAGE, danasBeograd, dodajDane } from "@/lib/asistent/validacija";
+import { DANA_PRETRAGE, danasBeograd, dodajDane, type PravilaPorudzbine } from "@/lib/asistent/validacija";
 import { opisPriloga } from "@/lib/asistent/prilozi";
 import { BEZ_FILTERA, graniceFiltera, type FilterRazgovora } from "@/lib/asistent/filter-razgovora";
 
@@ -105,8 +107,9 @@ export type RazgovorDetalj = {
   poruke: Poruka[];
   prozorOtvoren: boolean;
   nacrtId: string | null;
-  // Šta je asistent do sada prikupio („Reforma 2 kg · 12.12.2026.“); "" = ništa.
-  // Od toga vlasnica može sama da napravi nacrt kad ga asistent nije poslao.
+  // Šta je asistent do sada zapisao („Reforma 2 kg · 12.12.2026.“); "" = ništa.
+  // Vlasnica može sama da napravi nacrt kad ga asistent nije poslao; tada se
+  // prepiska čita ponovo, pa ovo nije sve što će ući u nacrt.
   prikupljeno: string;
 };
 
@@ -154,10 +157,13 @@ export async function postaviRezim(razgovorId: string, rezim: RezimRazgovora): P
   return rezim;
 }
 
-// „Napravi nacrt“ sa ekrana razgovora: od onoga što je asistent prikupio pravi
-// nacrt na čekanju i kad ga asistent nije poslao (predao je razgovor, stao na
-// pola, proizvod nije u katalogu). Nacrt NIJE porudžbina: vlasnica ga dopuni i
-// potvrdi na ekranu nacrta, kroz istu formu i istu proveru kao svaki drugi.
+// „Napravi nacrt“ sa ekrana razgovora: pravi nacrt na čekanju i kad ga asistent
+// nije poslao (predao je razgovor, stao na pola, proizvod nije u katalogu, ili
+// je vlasnica razgovor preuzela i dogovor završila sama). Pre toga se CELA
+// prepiska još jednom pročita (`procitajPrepisku`), jer ono što je dogovoreno
+// ručno asistent nije zapisao; ako čitanje ne uspe, nacrt se pravi od ranije
+// zapisanog, uz napomenu. Nacrt NIJE porudžbina: vlasnica ga dopuni i potvrdi
+// na ekranu nacrta, kroz istu formu i istu proveru kao svaki drugi.
 // Ako nacrt već čeka, vraća njega (dva dodira ne prave dva nacrta).
 export async function napraviNacrtIzRazgovora(razgovorId: string): Promise<string> {
   const z = await svojRazgovor(razgovorId);
@@ -165,6 +171,26 @@ export async function napraviNacrtIzRazgovora(razgovorId: string): Promise<strin
   const userId = await proverena();
   const postojeci = await nacrtNaCekanju(userId, z.razgovor.id);
   if (postojeci) return postojeci.id;
+  const { citanje, nacrt } = await nacrtIzPrepiske(userId, z.razgovor);
+  if (!nacrt) throw new KorisnickaGreska(porukaBezPodataka(citanje));
+  // Dok je model čitao (nekoliko sekundi) nacrt je mogao da nastane drugim putem (drugi dodir, asistent).
+  const uMedjuvremenu = await nacrtNaCekanju(userId, z.razgovor.id);
+  if (uMedjuvremenu) return uMedjuvremenu.id;
+  const upisan = await napraviNacrt(userId, z.razgovor.id, nacrt.podaci, nacrt.okvirna_cena);
+  await upisiPoruku(userId, z.razgovor.id, { smer: "sistem", tekst: "Nacrt porudžbine je napravljen ručno iz razgovora." });
+  return upisan.id;
+}
+
+// Čita prepisku razgovora i od nje (plus ranije zapisano) sastavlja podatke
+// nacrta. Koriste ga „Napravi nacrt“ (ekran razgovora) i „Dopuni iz prepiske“
+// (ekran nacrta koji već čeka, `nacrti.ts`). `userId` mora biti proveren
+// (`pbUserVerified`), a razgovor pročitan sa tokenom te korisnice.
+// Kad čitanje ne uspe, `nacrt` je od ranije zapisanog (ili null), uz napomenu.
+export async function nacrtIzPrepiske(
+  userId: string,
+  razgovor: Razgovor,
+  uvod?: string
+): Promise<{ citanje: IshodCitanja; nacrt: { podaci: NacrtPodaci; okvirna_cena: number | null } | null }> {
   const podesavanja = await podesavanjaAkoPostoje(userId);
   if (!podesavanja) throw new KorisnickaGreska("Asistent nije podešen za ovaj nalog.");
   const danas = danasBeograd();
@@ -172,7 +198,7 @@ export async function napraviNacrtIzRazgovora(razgovorId: string): Promise<strin
     postavkeBiznisa(userId),
     podesavanja.kapacitet_dnevno > 0 ? zauzetostPoDanima(userId, danas, dodajDane(danas, 365 + DANA_PRETRAGE)) : {},
   ]);
-  const nacrt = nacrtIzRazgovora(z.razgovor.prikupljeno, {
+  const pravila: PravilaPorudzbine = {
     katalog: podesavanja.katalog,
     gradovi_dostave: podesavanja.gradovi_dostave,
     termini_isporuke: podesavanja.termini_isporuke,
@@ -181,11 +207,11 @@ export async function napraviNacrtIzRazgovora(razgovorId: string): Promise<strin
     danas,
     zauzeto,
     besplatna_dostava_od: biznis.besplatna_dostava_od,
-  });
-  if (!nacrt) throw new KorisnickaGreska("U ovom razgovoru još nema podataka za nacrt. Porudžbinu možeš da uneseš ručno.");
-  const upisan = await napraviNacrt(userId, z.razgovor.id, nacrt.podaci, nacrt.okvirna_cena);
-  await upisiPoruku(userId, z.razgovor.id, { smer: "sistem", tekst: "Nacrt porudžbine je napravljen ručno iz razgovora." });
-  return upisan.id;
+  };
+  const citanje = await procitajPrepisku({ userId, razgovor, podesavanja, nazivBiznisa: biznis.naziv_biznisa, pravila });
+  const prikupljeno = citanje.status === "procitano" ? citanje.prikupljeno : razgovor.prikupljeno;
+  const napomena = napomenaCitanja(citanje);
+  return { citanje, nacrt: nacrtIzRazgovora(prikupljeno, pravila, napomena ? [napomena] : [], uvod) };
 }
 
 export type IshodOdgovora = { poruka: Poruka; rezim: RezimRazgovora };

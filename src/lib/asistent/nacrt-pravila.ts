@@ -237,8 +237,18 @@ export function sazetakPrikupljenog(p: PrikupljenaPolja | null | undefined): str
 
 // Prikupljeni podaci → nacrt, i kad nisu potpuni. Cene su iz kataloga; proizvod
 // kog nema u katalogu ostaje pod nazivom iz razgovora, bez cene (upisuje je vlasnica).
-// null = nema od čega da se pravi.
-export function nacrtIzRazgovora(prikupljeno: PrikupljenaPolja, pravila: PravilaPorudzbine): { podaci: NacrtPodaci; okvirna_cena: number | null } | null {
+// null = nema od čega da se pravi. `napomene` idu vlasnici uz nacrt (npr. da
+// prepiska nije mogla ponovo da se pročita, pa podaci možda nisu potpuni).
+// `uvod` kaže odakle je nacrt: napravljen ručno, ili postojeći dopunjen iz prepiske.
+export const UVOD_RUCNOG_NACRTA = "Nacrt je napravljen ručno iz razgovora, asistent ga nije poslao.";
+export const UVOD_DOPUNJENOG_NACRTA = "Nacrt je dopunjen iz cele prepiske.";
+
+export function nacrtIzRazgovora(
+  prikupljeno: PrikupljenaPolja,
+  pravila: PravilaPorudzbine,
+  napomene: string[] = [],
+  uvod: string = UVOD_RUCNOG_NACRTA
+): { podaci: NacrtPodaci; okvirna_cena: number | null } | null {
   if (!imaPrikupljenog(prikupljeno)) return null;
   const provera = proveriPrikupljeno(prikupljeno, pravila);
   let bezCene = false;
@@ -257,9 +267,8 @@ export function nacrtIzRazgovora(prikupljeno: PrikupljenaPolja, pravila: Pravila
   const fali = [...new Set([...(bezCene ? ["stavke"] : []), ...provera.fali.map((f) => f.polje)].map((polje) => NAZIV_POLJA[polje] ?? polje))];
   const zaOdluku = [
     ...provera.za_odluku,
-    fali.length
-      ? `Nacrt je napravljen ručno iz razgovora, asistent ga nije poslao. Proveri pre potvrde: ${fali.join(", ")}.`
-      : "Nacrt je napravljen ručno iz razgovora, asistent ga nije poslao.",
+    fali.length ? `${uvod} Proveri pre potvrde: ${fali.join(", ")}.` : uvod,
+    ...napomene.filter(Boolean),
   ];
   const podaci = nacrtIzPrikupljenog(polja, pravila.katalog, pravila.danas, zaOdluku);
   // Stavka bez količine: ostaje samo naziv (i cena po jedinici), bez „× 0“ i bez iznosa 0.

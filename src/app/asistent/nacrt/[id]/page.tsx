@@ -34,6 +34,7 @@ export default async function NacrtPage({ params }: { params: Promise<{ id: stri
         order_id: nacrt.order_id,
         razlog_odbijanja: nacrt.razlog_odbijanja,
         stiglo: preKoliko(nacrt.created_at),
+        izmenjen: nacrt.updated_at,
       }}
       test={test}
       razgovor={razgovor ? { kanal: razgovor.kanal, rezim: razgovor.rezim, kupac_username: razgovor.kupac_username } : null}

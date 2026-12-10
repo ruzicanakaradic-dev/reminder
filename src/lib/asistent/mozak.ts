@@ -54,7 +54,7 @@ import {
 export const FALLBACK_PORUKA = "Hvala na poruci 💜 Odgovorićemo vam lično uskoro.";
 
 const MAX_KRUGOVA_ALATA = 5;
-const ROK_MS = 20_000; // Meta traži odgovor u roku od 30 s
+export const ROK_MS = 20_000; // Meta traži odgovor u roku od 30 s
 const MAX_TOKENA = 4000; // razmišljanje modela + odgovor (odgovor je par rečenica)
 const PORUKA_U_ISTORIJI = 30;
 const MAX_DUZINA_ODGOVORA = 2000;
@@ -119,13 +119,14 @@ const NAPORI = ["low", "medium", "high", "xhigh", "max"] as const;
 type Napor = (typeof NAPORI)[number];
 
 // ASISTENT_EFFORT je opcion; bez njega važi podrazumevani napor modela.
-function napor(): Napor | null {
+export function napor(): Napor | null {
   const v = process.env.ASISTENT_EFFORT?.trim().toLowerCase();
   return NAPORI.includes(v as Napor) ? (v as Napor) : null;
 }
 
 let klijent: Anthropic | null = null;
-function anthropic(): Anthropic {
+// Izvozi se i za čitanje prepiske (izvlacenje.ts): isti ključ, isti klijent.
+export function anthropic(): Anthropic {
   // Ključ se prosleđuje izričito: bez njega bi SDK potražio druge prijave na
   // mašini (npr. lični nalog onoga ko razvija), a asistent sme da troši samo
   // ključ namenjen njemu. Bez ključa → greška → fallback.
@@ -136,7 +137,7 @@ function anthropic(): Anthropic {
 }
 
 // Kratak opis greške za zapis i za vlasnicu. Bez sadržaja poruka i bez tajni.
-function opisGreske(e: unknown, prekinuto: boolean): string {
+export function opisGreske(e: unknown, prekinuto: boolean): string {
   if (prekinuto || e instanceof Anthropic.APIConnectionTimeoutError || e instanceof Anthropic.APIUserAbortError) {
     return `model nije odgovorio za ${ROK_MS / 1000} s`;
   }
@@ -458,7 +459,7 @@ async function vlasnicaSeJavila(userId: string, razgovorId: string, predaoAsiste
   }
 }
 
-async function upisiTrosakBezbedno(userId: string, usd: number, sada: Date, budzet: number): Promise<void> {
+export async function upisiTrosakBezbedno(userId: string, usd: number, sada: Date, budzet: number): Promise<void> {
   try {
     const brojac = await upisiTrosak(userId, usd, tekuciMesec(sada));
     for (const prag of brojac ? predjeniPragovi(brojac.pre, brojac.posle, budzet) : []) {
