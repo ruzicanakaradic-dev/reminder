@@ -18,7 +18,8 @@ export default async function DanasPage() {
   // Asistent je dodatak: `pregledAsistenta` nikad ne baca, pa nalog bez
   // asistenta (ili bez veze ka njegovim tabelama) vidi ekran kao i pre.
   // Potvrđen nacrt je obična porudžbina (`saveOrder`), pa je ovde među ostalima,
-  // kao da ju je vlasnica unela ručno. Gore je samo ono što čeka njenu odluku.
+  // kao da ju je vlasnica unela ručno. Gore je samo ono što čeka nju: razgovori
+  // koje joj je asistent predao i nacrti koji čekaju potvrdu.
   const [orders, asistent] = await Promise.all([getOrders(), pregledAsistenta()]);
   const aktivne = orders.filter((o) => o.status !== "isporuceno");
 
@@ -49,8 +50,8 @@ export default async function DanasPage() {
 
   return (
     <div className="space-y-6 animate-in">
-      {/* Iz asistenta: samo nacrti koji čekaju potvrdu */}
-      <AsistentNaDanas cekaju={asistent.cekaju} naCekanju={asistent.naCekanju} />
+      {/* Iz asistenta, na samom vrhu: razgovori koje je predao vlasnici i nacrti koji čekaju potvrdu */}
+      <AsistentNaDanas predati={asistent.predati} cekaju={asistent.cekaju} naCekanju={asistent.naCekanju} />
 
       <div className="grid grid-cols-2 min-[861px]:grid-cols-4 gap-3">
         <Kpi label="Danas za isporuku" value={String(zaDanas.length)} />

@@ -1177,3 +1177,19 @@ danas“ / „Naredne do kraja meseca“ i na listi porudžbina, kao i svaka dru
 **Bez migracije.** Podaci se ne menjaju: potvrđene porudžbine su i do sada bile u `orders`; menja se samo prikaz.
 Oznaka „Iz DM asistenta“ u napomeni porudžbine ostaje (vidi se samo na detalju porudžbine).
 
+## Dodatak: razgovori koje je asistent predao, na vrhu „Danas“ (11. dec 2026)
+
+**Zašto.** Igor: Ružica na samom vrhu ekrana „Danas“ treba da vidi razgovore koje joj je asistent predao, sa oznakom da
+čekaju nju (da prihvati, odgovori ili odbije). Do sada je za predaju dobijala samo push, a razgovor je stajao u tabu
+„Razgovori“ među ostalima.
+
+**Izmena.** Sekcija na vrhu se zove „Iz poruka: čeka tebe“ i ima dva dela: prvo predati razgovori, pa nacrti koji čekaju
+potvrdu. Razgovor čeka vlasnicu (`cekaVlasnicu`, `predaja-pravila.ts`) kad je kod nje (režim `ruzica`), u prepisci je
+beleška o predaji, a posle poslednje predaje nema potvrđene porudžbine, odbijenog nacrta ni „Odbij“, i ona kupcu još nije
+odgovorila (ili jeste, ali je kupac posle toga ponovo pisao). Vraćen asistentu ili pauziran razgovor ne čeka. Razgovor čiji
+nacrt čeka potvrdu se vidi samo kao nacrt. Na ekranu razgovora je okvir „Čeka tebe“ sa razlogom predaje i tri odluke:
+„Prihvati: napravi nacrt“ (pa potvrda na ekranu nacrta, kao i do sada), „Odgovori“ (polje za odgovor) i „Odbij“ (uz
+potvrdu; kupcu se ništa ne šalje, u prepisku ide beleška `BELESKA_ODBIJENO`, asistent i dalje ćuti).
+
+**Bez migracije.** Pravilo čita postojeće beleške u `poruke`, pa važi i za ranije predate razgovore. Bedž u navigaciji
+broji i dalje samo nacrte (`stanjeAsistenta` ne čita predate razgovore).

@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { AlertTriangle, ArrowLeft, Check, ClipboardList, Copy, ExternalLink, Hand, Loader2, Pause, RotateCcw, Send } from "lucide-react";
-import { napraviNacrtIzRazgovoraAction, odgovoriKupcuAction, rezimRazgovoraPoIdAction } from "@/app/asistent/actions";
+import { AlertTriangle, ArrowLeft, Check, ClipboardList, Copy, ExternalLink, Hand, Loader2, Pause, RotateCcw, Send, X } from "lucide-react";
+import { napraviNacrtIzRazgovoraAction, odbijRazgovorAction, odgovoriKupcuAction, rezimRazgovoraPoIdAction } from "@/app/asistent/actions";
 import { razumljivaPoruka } from "@/lib/greske";
 import { PriloziPoruke } from "@/components/asistent/PriloziPoruke";
 import type { Prilog, RezimRazgovora, SmerPoruke } from "@/lib/asistent/tipovi";
+import { BELESKA_ODBIJENO } from "@/lib/asistent/predaja-pravila";
 
 // Jedan razgovor sa kupcem (tab „Razgovori“, docs/asistent-spec.md §6):
 // prepiska, ko vodi razgovor (asistent / ti / pauza) i ručni odgovor kupcu.
@@ -27,6 +28,9 @@ export type PorukaURazgovoru = {
 
 const MAX_ODGOVOR = 1500;
 
+// Asistent je predao razgovor i on čeka vlasnicu (vidi `predaja-pravila.ts`).
+export type CekaTebe = { razlog: string; kupacPonovo: boolean; predato: string };
+
 export function RazgovorEkran({
   id,
   nazad = "/asistent?tab=razgovori",
@@ -39,6 +43,7 @@ export function RazgovorEkran({
   kupacPisao,
   nacrtId,
   prikupljeno,
+  cekaTebe: pocetnoCekaTebe = null,
   poruke: pocetne,
 }: {
   id: string;
@@ -52,6 +57,7 @@ export function RazgovorEkran({
   kupacPisao: string | null; // „pre 2 h“
   nacrtId: string | null;
   prikupljeno: string; // šta je asistent zapisao („Reforma 2 kg · 12.12.2026.“); "" = ništa
+  cekaTebe?: CekaTebe | null; // asistent je predao razgovor i čeka se njena odluka
   poruke: PorukaURazgovoru[];
 }) {
   const router = useRouter();
@@ -65,7 +71,11 @@ export function RazgovorEkran({
   const [radi, start] = useTransition();
   const [citaPrepisku, setCitaPrepisku] = useState(false);
   const [kopirano, setKopirano] = useState<string | null>(null);
+  const [cekaTebe, setCekaTebe] = useState(pocetnoCekaTebe);
+  const [potvrdaOdbijanja, setPotvrdaOdbijanja] = useState(false);
+  const [greskaOdluke, setGreskaOdluke] = useState<string | null>(null);
   const dno = useRef<HTMLDivElement>(null);
+  const poljeOdgovora = useRef<HTMLTextAreaElement>(null);
 
   // Neposlat odgovor asistenta se kopira, pa nalepi kupcu u Instagramu.
   async function kopiraj(porukaId: string, sadrzaj: string) {
@@ -118,6 +128,28 @@ export function RazgovorEkran({
     });
   }
 
+  // „Odbij“: vlasnica ne prihvata ono što kupac traži. Kupcu se ništa ne šalje;
+  // razgovor samo više ne stoji na vrhu „Danas“ (u prepisku ide beleška).
+  function odbij() {
+    setGreskaOdluke(null);
+    start(async () => {
+      try {
+        const res = await odbijRazgovorAction(id);
+        if (!res.ok) return setGreskaOdluke(res.greska);
+        setCekaTebe(null);
+        setPotvrdaOdbijanja(false);
+        setPoruke((p) => [...p, { id: `odbijeno-${p.length}`, smer: "sistem", tekst: BELESKA_ODBIJENO, slike: [], prilozi: [], greska: false, neposlato: null, vreme: "" }]);
+      } catch (e) {
+        setGreskaOdluke(razumljivaPoruka(e));
+      }
+    });
+  }
+
+  function idiNaOdgovor() {
+    poljeOdgovora.current?.focus();
+    poljeOdgovora.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
   function posalji() {
     const zaSlanje = tekst.trim();
     if (!zaSlanje) return;
@@ -133,6 +165,7 @@ export function RazgovorEkran({
           setNastavljaU(null); // ručni odgovor prekida odbrojavanje
         }
         setTekst("");
+        setCekaTebe(null); // odgovorila je kupcu: razgovor više ne čeka nju
       } catch (e) {
         setGreska(razumljivaPoruka(e));
       }
@@ -165,6 +198,69 @@ export function RazgovorEkran({
           </Link>
         )}
       </div>
+
+      {cekaTebe && (
+        <div
+          role="status"
+          className="rounded-[16px] p-4 space-y-3"
+          style={{ background: "var(--accent-100)", border: "2px solid var(--brand)" }}
+        >
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-[16px] font-extrabold" style={{ color: "var(--brand)" }}>
+              <Hand size={18} className="shrink-0" /> {cekaTebe.kupacPonovo ? "Kupac je ponovo pisao: čeka tebe" : "Čeka tebe"}
+            </div>
+            <p className="text-sm text-ink break-words">
+              Asistent ti je predao ovaj razgovor{cekaTebe.predato ? ` (${cekaTebe.predato})` : ""}: {cekaTebe.razlog}
+            </p>
+            <p className="text-sm text-muted">
+              Prihvati (napravi nacrt, pa potvrdi porudžbinu), odgovori kupcu ili odbij. Dok to ne uradiš, razgovor stoji na vrhu ekrana „Danas“.
+              {prikupljeno && (
+                <>
+                  {" "}Asistent je do sada zapisao: <span className="text-ink">{prikupljeno}</span>.
+                </>
+              )}
+            </p>
+          </div>
+          {potvrdaOdbijanja ? (
+            <div className="space-y-2">
+              <p className="text-sm font-bold text-ink">
+                Da odbiješ razgovor? Kupcu se ništa ne šalje; ako hoćeš da mu javiš, prvo mu odgovori.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={odbij} disabled={radi} className="btn btn-primary text-sm">
+                  {radi ? <Loader2 size={16} className="animate-spin" /> : <X size={16} />} Da, odbij
+                </button>
+                <button type="button" onClick={() => setPotvrdaOdbijanja(false)} disabled={radi} className="btn btn-secondary text-sm">
+                  Ne
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {(prikupljeno || kupacJePisao) && (
+                <button type="button" onClick={napraviNacrt} disabled={radi} className="btn btn-primary text-sm">
+                  {citaPrepisku ? <Loader2 size={16} className="animate-spin" /> : <ClipboardList size={16} />}{" "}
+                  {citaPrepisku ? "Čitam prepisku…" : "Prihvati: napravi nacrt"}
+                </button>
+              )}
+              {prozorOtvoren && (
+                <button type="button" onClick={idiNaOdgovor} disabled={radi} className="btn btn-secondary text-sm">
+                  <Send size={16} /> Odgovori
+                </button>
+              )}
+              <button type="button" onClick={() => setPotvrdaOdbijanja(true)} disabled={radi} className="btn btn-secondary text-sm">
+                <X size={16} /> Odbij
+              </button>
+            </div>
+          )}
+          {(greskaNacrta || greskaOdluke) && (
+            <div role="alert" className="text-sm flex items-start gap-2" style={{ color: "var(--brand)" }}>
+              <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+              <span>{greskaNacrta || greskaOdluke}</span>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="card p-4 space-y-3">
         <div>
@@ -209,7 +305,7 @@ export function RazgovorEkran({
         </div>
       </div>
 
-      {!nacrtId && (prikupljeno || kupacJePisao) && (
+      {!nacrtId && !cekaTebe && (prikupljeno || kupacJePisao) && (
         <div className="card p-4 space-y-2">
           <div className="text-sm font-bold text-ink">Nacrt porudžbine još nije napravljen</div>
           <p className="text-sm text-muted break-words">
@@ -286,6 +382,7 @@ export function RazgovorEkran({
           <>
             <label className="label" htmlFor="odgovor-kupcu">Odgovori kupcu</label>
             <textarea
+              ref={poljeOdgovora}
               id="odgovor-kupcu"
               value={tekst}
               onChange={(e) => setTekst(e.target.value)}

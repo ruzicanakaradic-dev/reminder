@@ -195,10 +195,17 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   Lista vraća najviše 60 razgovora, pa je filter i put do starijih. Kartica nosi filter u adresu prepiske (povratak na isti izbor).
 - Ulaz: stavka „Asistent“ sa bedžom u bočnoj navigaciji, na telefonu dugme u gornjoj traci
   (`AsistentNav`), i kartica na `/podesavanja` — sve samo za korisnicu sa redom.
-- **„Danas“**: sekcija „Porudžbine iz poruka“ na vrhu (`AsistentNaDanas`) — SAMO nacrti koji čekaju potvrdu
-  (sa `za_odluku`). Potvrđen nacrt je obična porudžbina (`saveOrder`) i stoji među ostalima („Za danas“, „Naredne“),
-  kao ručno uneta; posebno se ne izdvaja (Igor, 11. dec 2026). `pregledAsistenta()`
-  nikad ne baca, pa početna radi i bez asistenta. Test nacrti se vide sa oznakom TEST, ali se ne broje.
+- **„Danas“**: sekcija „Iz poruka: čeka tebe“ na samom vrhu (`AsistentNaDanas`) — SAMO ono što čeka vlasnicu:
+  (1) razgovori koje joj je asistent PREDAO, a ona ih još nije prihvatila, odgovorila ni odbila (`PredatRazgovorKartica`,
+  oznaka „Čeka tebe“), (2) nacrti koji čekaju potvrdu (sa `za_odluku`). Potvrđen nacrt je obična porudžbina (`saveOrder`)
+  i stoji među ostalima („Za danas“, „Naredne“), kao ručno uneta; posebno se ne izdvaja (Igor, 11. dec 2026).
+  `pregledAsistenta()` nikad ne baca, pa početna radi i bez asistenta. Test nacrti se vide sa oznakom TEST, ali se ne broje.
+- **Predat razgovor čeka vlasnicu** (ČISTO: `predaja-pravila.ts`, `cekaVlasnicu`): režim `ruzica`, u prepisci je beleška o
+  predaji (`Asistent je predao razgovor: …` ili neuspela predaja iz `mozak.ts`), a posle poslednje predaje nema potvrde,
+  odbijenog nacrta ni „Odbij“, i vlasnica nije odgovorila (ili je kupac pisao posle njenog odgovora). Razgovor čiji nacrt
+  čeka potvrdu stoji kao nacrt. Čitanje: `predatiCekaju()` u `razgovori.ts` (token korisnice). „Odbij“ na `RazgovorEkran`
+  (`odbijRazgovor`) samo upisuje belešku `BELESKA_ODBIJENO`; kupcu se ništa ne šalje. Ako se tekst beleške o predaji
+  promeni u `alati.ts`/`mozak.ts`, mora se promeniti i `razlogPredaje`.
 - Env: `ANTHROPIC_API_KEY` (obavezan za model; čita se samo on), `ASISTENT_MODEL`
   (podrazumevano `claude-haiku-5-5`), opciono `ASISTENT_EFFORT`, opciono `ASISTENT_SLIKE=0` (model ne dobija slike). Instagram: `META_IG_APP_ID`,
   `META_IG_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `ASISTENT_PUBLIC_URL` (redirect URI i webhook URL;

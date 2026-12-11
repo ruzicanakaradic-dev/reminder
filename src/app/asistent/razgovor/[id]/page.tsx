@@ -27,7 +27,7 @@ export default async function RazgovorPage({
   const nazad = adresaRazgovora(procitajFilter(await searchParams, danasBeograd()));
   const detalj = await ucitajRazgovor(id);
   if (!detalj) notFound();
-  const { razgovor, poruke, prozorOtvoren, nacrtId, prikupljeno } = detalj;
+  const { razgovor, poruke, prozorOtvoren, nacrtId, prikupljeno, cekaTebe } = detalj;
 
   return (
     <RazgovorEkran
@@ -42,6 +42,7 @@ export default async function RazgovorPage({
       kupacPisao={razgovor.poslednja_kupac ? preKoliko(razgovor.poslednja_kupac) : null}
       nacrtId={nacrtId}
       prikupljeno={prikupljeno}
+      cekaTebe={cekaTebe ? { razlog: cekaTebe.razlog, kupacPonovo: cekaTebe.kupacPonovo, predato: preKoliko(cekaTebe.predatoU) } : null}
       poruke={poruke.map((m) => {
         const neposlato = razlogNeposlate(m.greska);
         return {

@@ -16,7 +16,7 @@ import type { AsistentPodesavanja, RezimRazgovora, SirovUnosPodesavanja } from "
 import { razumljivaPoruka, type Rezultat } from "@/lib/greske";
 import { orderInputIzForme } from "@/lib/porudzbina-forma";
 import { pbUserVerified } from "@/lib/pb/server";
-import { napraviNacrtIzRazgovora, odgovoriKupcu, postaviRezim } from "@/lib/asistent/razgovori";
+import { napraviNacrtIzRazgovora, odbijRazgovor, odgovoriKupcu, postaviRezim } from "@/lib/asistent/razgovori";
 import { prekiniVezu } from "@/lib/asistent/kanali/instagram";
 import { KorisnickaGreska } from "@/lib/greske";
 
@@ -115,6 +115,7 @@ export async function rezimRazgovoraAction(nacrtId: string, rezim: "ruzica" | "b
 export async function rezimRazgovoraPoIdAction(razgovorId: string, rezim: RezimRazgovora): Promise<Rezultat<RezimRazgovora>> {
   return pokusaj("rezimRazgovoraPoId", async () => {
     const novi = await postaviRezim(String(razgovorId), rezim);
+    revalidatePath("/");
     revalidatePath("/asistent");
     return novi;
   });
@@ -131,12 +132,23 @@ export async function napraviNacrtIzRazgovoraAction(razgovorId: string): Promise
   });
 }
 
+// „Odbij“ razgovor koji je asistent predao: skida ga sa vrha „Danas“. Kupcu se ništa ne šalje.
+export async function odbijRazgovorAction(razgovorId: string): Promise<Rezultat<true>> {
+  return pokusaj("odbijRazgovor", async () => {
+    const ok = await odbijRazgovor(String(razgovorId));
+    revalidatePath("/");
+    revalidatePath("/asistent");
+    return ok;
+  });
+}
+
 export type PoslataPoruka = { id: string; tekst: string; rezim: RezimRazgovora };
 
 // Ručni odgovor kupcu u Instagram DM (samo dok je prozor od 24 h otvoren).
 export async function odgovoriKupcuAction(razgovorId: string, tekst: string): Promise<Rezultat<PoslataPoruka>> {
   return pokusaj("odgovoriKupcu", async () => {
     const { poruka, rezim } = await odgovoriKupcu(String(razgovorId), tekst);
+    revalidatePath("/");
     revalidatePath("/asistent");
     return { id: poruka.id, tekst: poruka.tekst, rezim };
   });
