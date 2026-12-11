@@ -1,5 +1,6 @@
 import { oznakaPriloga, OZNAKA_SLIKE } from "@/lib/asistent/prilozi";
-import { razlogNeposlate, type Poruka, type PrikupljenaPolja } from "@/lib/asistent/tipovi";
+import { proizvodNaObjavi } from "@/lib/asistent/objave-pravila";
+import { razlogNeposlate, type KatalogStavka, type Poruka, type PrikupljenaPolja } from "@/lib/asistent/tipovi";
 import {
   danasBeograd,
   danUNedelji,
@@ -82,24 +83,24 @@ function kadaJePoslata(created: string): string {
   return `${danUNedelji(dan)} ${datumZaKupca(dan)} ${vremeBeograd(d)}`;
 }
 
-function redPoruke(p: PorukaPrepiske): string | null {
+function redPoruke(p: PorukaPrepiske, katalog: KatalogStavka[]): string | null {
   const tekst = p.tekst.trim().slice(0, MAX_DUZINA_PORUKE);
   const drugi = p.drugi_prilozi ?? [];
   if (p.smer === "sistem") return tekst ? `BELEŠKA: ${tekst}` : null;
   if (p.smer !== "kupac") return tekst ? `PRODAVAC: ${tekst}` : null;
-  const delovi = [tekst, p.prilozi.length ? OZNAKA_SLIKE : "", ...drugi.map((x) => oznakaPriloga(x))].filter(Boolean);
+  const delovi = [tekst, p.prilozi.length ? OZNAKA_SLIKE : "", ...drugi.map((x) => oznakaPriloga(x, false, proizvodNaObjavi(x, katalog)))].filter(Boolean);
   return delovi.length ? `KUPAC: ${delovi.join(" ")}` : null;
 }
 
 // Prepiska kao tekst za model: i poruke vlasnice i asistenta (PRODAVAC), jer se
 // dogovor često završi baš u njima. Odgovor koji kupac nije dobio se preskače.
 // "" = kupac u ovim porukama nije ništa napisao, pa nema šta da se čita.
-export function prepiskaZaIzvlacenje(poruke: PorukaPrepiske[]): string {
+export function prepiskaZaIzvlacenje(poruke: PorukaPrepiske[], katalog: KatalogStavka[] = []): string {
   if (!poruke.some((p) => p.smer === "kupac" && (p.tekst.trim() || p.prilozi.length || (p.drugi_prilozi ?? []).length))) return "";
   const redovi: string[] = [];
   for (const p of poruke) {
     if (razlogNeposlate(p.greska)) continue;
-    const red = redPoruke(p);
+    const red = redPoruke(p, katalog);
     if (!red) continue;
     const kada = kadaJePoslata(p.created_at);
     redovi.push(kada ? `[${kada}] ${red}` : red);
@@ -109,8 +110,8 @@ export function prepiskaZaIzvlacenje(poruke: PorukaPrepiske[]): string {
 
 // Cela korisnička poruka za model: današnji datum, kalendar i prepiska.
 // null = nema šta da se čita.
-export function porukaZaIzvlacenje(poruke: PorukaPrepiske[], sada: Date = new Date()): string | null {
-  const prepiska = prepiskaZaIzvlacenje(poruke);
+export function porukaZaIzvlacenje(poruke: PorukaPrepiske[], sada: Date = new Date(), katalog: KatalogStavka[] = []): string | null {
+  const prepiska = prepiskaZaIzvlacenje(poruke, katalog);
   if (!prepiska) return null;
   const danas = danasBeograd(sada);
   const kalendar = Array.from({ length: DANA_UNAZAD + DANA_UNAPRED + 1 }, (_, i) => {

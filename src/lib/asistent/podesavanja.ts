@@ -7,7 +7,8 @@ import {
   type AsistentPodesavanja,
   type SirovUnosPodesavanja,
 } from "@/lib/asistent/tipovi";
-import { ocistiPodesavanja, podesavanjaIzZapisa } from "@/lib/asistent/validacija";
+import { ocistiPodesavanja, podesavanjaIzZapisa, procitajKatalog } from "@/lib/asistent/validacija";
+import { poveziObjavuUKatalogu, zadrziVezeObjava, type KljucProizvoda } from "@/lib/asistent/objave-pravila";
 
 // Podešavanja asistenta PRIJAVLJENE korisnice (ekran /asistent).
 // Upiti idu sa njenim tokenom (pbUser), pa izolaciju garantuju PocketBase
@@ -71,6 +72,9 @@ export async function sacuvajAsistentPodesavanja(
   // Red pravi samo server (seed / superuser): to je ujedno dozvola da asistent
   // za ovu korisnicu troši model. Bez reda nema šta da se sačuva.
   if (!postojeci) throw new KorisnickaGreska("Asistent još nije omogućen za ovaj nalog.");
+  // Veze objava sa proizvodima menja samo ekran razgovora (`poveziObjavu`).
+  const uBazi = (await pb.collection(KOLEKCIJA).getOne(postojeci.id, { fields: "katalog" })) as Record<string, unknown>;
+  cisto.katalog = zadrziVezeObjava(cisto.katalog, procitajKatalog(uBazi.katalog));
   const sacuvan = (await pb.collection(KOLEKCIJA).update(postojeci.id, cisto)) as Rec;
   // Polje koje baza još nema PocketBase tiho preskoči: bez ove provere bi ekran
   // rekao „Sačuvano“, a određeni dani dostave bi nestali.
@@ -78,4 +82,18 @@ export async function sacuvajAsistentPodesavanja(
     throw new KorisnickaGreska("Određeni dani dostave još ne mogu da se sačuvaju: baza nema to polje. Ostalo je sačuvano; javi administratoru da uveze šemu.");
   }
   return podesavanjaIzZapisa(sacuvan);
+}
+
+// Vlasnica na ekranu razgovora kaže koji proizvod je na deljenoj objavi
+// (`proizvod = null` skida vezu). Upisuje se samo `katalog`, sa njenim tokenom;
+// od sledeće poruke asistent tu objavu prepoznaje sam.
+export async function poveziObjavu(objavaId: string, proizvod: KljucProizvoda | null): Promise<KljucProizvoda | null> {
+  const { pb } = await pbUser();
+  const res = await pb.collection(KOLEKCIJA).getList(1, 1, { fields: "id,katalog", skipTotal: true });
+  const red = res.items[0] as Rec | undefined;
+  if (!red) throw new KorisnickaGreska("Asistent još nije omogućen za ovaj nalog.");
+  const katalog = poveziObjavuUKatalogu(red.katalog, objavaId, proizvod);
+  if (typeof katalog === "string") throw new KorisnickaGreska(katalog);
+  await pb.collection(KOLEKCIJA).update(red.id, { katalog });
+  return proizvod ? { kategorija: proizvod.kategorija.trim(), naziv: proizvod.naziv.trim() } : null;
 }

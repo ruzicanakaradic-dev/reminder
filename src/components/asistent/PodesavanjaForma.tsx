@@ -30,6 +30,7 @@ type Red = {
   min: string;
   jedinica: Jedinica;
   aktivan: boolean;
+  objave: string[]; // deljene objave vezane za proizvod (menjaju se na ekranu razgovora)
 };
 
 // Određen dan dostave u formi; `kljuc` je stabilan React key.
@@ -70,6 +71,7 @@ function uFormu(p: AsistentPodesavanja): Forma {
       min: brojUTekst(k.min_kolicina),
       jedinica: k.jedinica,
       aktivan: k.aktivan,
+      objave: k.objave ?? [],
     })),
     min_dana: String(p.min_dana_unapred),
     kapacitet: String(p.kapacitet_dnevno),
@@ -97,6 +99,7 @@ function uUnos(f: Forma): SirovUnosPodesavanja {
       min_kolicina: r.min,
       jedinica: r.jedinica,
       aktivan: r.aktivan,
+      objave: r.objave,
     })),
     min_dana_unapred: f.min_dana,
     kapacitet_dnevno: f.kapacitet,
@@ -183,7 +186,7 @@ export function PodesavanjaForma({
       katalog: [
         ...prev.katalog,
         // nov proizvod nasleđuje kategoriju i jedinicu prethodnog — najčešće se dodaje u nizu
-        { kljuc, kategorija: poslednji?.kategorija ?? "", naziv: "", cena: "", min: "", jedinica: poslednji?.jedinica ?? "kg", aktivan: true },
+        { kljuc, kategorija: poslednji?.kategorija ?? "", naziv: "", cena: "", min: "", jedinica: poslednji?.jedinica ?? "kg", aktivan: true, objave: [] },
       ],
     }));
     setOtvoren(kljuc);

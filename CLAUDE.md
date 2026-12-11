@@ -135,6 +135,11 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   prilog (video, glas, deljena objava, reel, priča) je objekat `{ vrsta, url, naslov? }`; `Poruka.prilozi` = slike,
   `Poruka.drugi_prilozi` = ostalo. Sadržaj se NE čuva kod nas (samo adresa, koja ističe). Model dobija najviše 4
   najnovije kupčeve slike kao `image` blokove; reel/video/glas dobija kao oznaku. Ekran: `PriloziPoruke`.
+- **Deljena objava → proizvod** (spec, dodatak „deljene objave“): adresa deljene objave/reela nosi `asset_id`, isti za
+  svakog kupca (`idObjave`). Vlasnica na ekranu razgovora jednom izabere koji je proizvod na objavi (`ObjavaProizvod`,
+  `poveziObjavuAction`); veza se čuva u stavci kataloga kao `objave: string[]` (bez promene šeme). Model u oznaci priloga
+  dobija proizvod (`proizvodNaObjavi`, `objave-pravila.ts`); bez veze, naziv iz opisa objave je samo nagoveštaj.
+  Čuvanje forme „Podešavanja“ zadržava veze iz baze (`zadrziVezeObjava`).
 - **Reakcija na priču:** lajk (srce) ili emodži na priču stiže kao poruka uz `reply_to.story`, bez ijedne reči. To nije upit:
   `jeReakcijaNaPricu` je označava (`vrsta = "reakcija"`), a `primiDogadjaje` je preskače (bez razgovora, upisa i modela; važi i za echo).
   Komentar ili pitanje uz priču ima reči i ostaje poruka.

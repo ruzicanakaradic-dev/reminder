@@ -48,6 +48,40 @@ export function napraviPrilog(vrsta: VrstaPriloga, url: unknown, naslov?: unknow
   return n ? { vrsta, url, naslov: n } : { vrsta, url };
 }
 
+// ── Koja je objava ─────────────────────────────────────────────────
+// Deljena objava (i reel) stiže kao adresa Metinog CDN-a sa parametrom
+// `asset_id`: to je Instagram ID objave, isti za svakog kupca koji je podeli
+// (potpis u adresi se menja, ID ne). Po njemu se objava vezuje za proizvod iz
+// kataloga (`KatalogStavka.objave`), pa asistent zna šta je na njoj.
+
+export const MAX_OBJAVA_PO_PROIZVODU = 30;
+const ID_OBJAVE = /^\d{6,25}$/;
+
+export const jeIdObjave = (v: unknown): v is string => typeof v === "string" && ID_OBJAVE.test(v);
+
+export function idObjave(p: Pick<Prilog, "vrsta" | "url">): string | null {
+  if (p.vrsta !== "objava" && p.vrsta !== "reel") return null;
+  if (!dozvoljenaAdresaSlike(p.url)) return null;
+  try {
+    const id = new URL(p.url).searchParams.get("asset_id");
+    return jeIdObjave(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+// ID-jevi objava iz baze ili sa forme: samo brojevi, bez ponavljanja, ograničeno.
+export function ocistiObjave(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const out: string[] = [];
+  for (const x of v) {
+    const id = typeof x === "number" && Number.isSafeInteger(x) ? String(x) : x;
+    if (jeIdObjave(id) && !out.includes(id)) out.push(id);
+    if (out.length >= MAX_OBJAVA_PO_PROIZVODU) break;
+  }
+  return out;
+}
+
 // ── Čuvanje ────────────────────────────────────────────────────────
 // `poruke.prilozi` je JSON niz. Slika je običan tekst (adresa), kao i do sada;
 // svaki drugi prilog je objekat { vrsta, url, naslov? }. Tako stare poruke
@@ -117,18 +151,32 @@ export function opisPriloga(brojSlika: number, drugi: Pick<Prilog, "vrsta">[]): 
 export const OZNAKA_SLIKE = "[Kupac je poslao sliku]";
 export const OZNAKA_NEOTVORIVOG = "[Kupac je poslao sadržaj koji asistent ne može da otvori]";
 
-export function oznakaPriloga(p: Prilog, vidiSe = false): string {
+// Proizvod iz kataloga koji je na deljenoj objavi (`proizvodNaObjavi` u
+// `objave-pravila.ts`): „oznaka“ = vlasnica je objavu vezala za proizvod,
+// „opis“ = opis objave pominje naziv proizvoda.
+export type ProizvodNaObjavi = { naziv: string; kategorija?: string; izvor: "oznaka" | "opis" };
+
+function recenicaOProizvodu(pr: ProizvodNaObjavi | null | undefined): string {
+  if (!pr) return "";
+  const kat = pr.kategorija ? ` (${pr.kategorija})` : "";
+  return pr.izvor === "oznaka"
+    ? `; na ovoj objavi je proizvod iz kataloga „${pr.naziv}“${kat}, tako ju je označila vlasnica`
+    : `; opis objave pominje proizvod iz kataloga „${pr.naziv}“${kat}`;
+}
+
+export function oznakaPriloga(p: Prilog, vidiSe = false, proizvod?: ProizvodNaObjavi | null): string {
   const naslov = p.naslov ? `, opis: „${p.naslov}“` : "";
   const slika = vidiSe ? " (slika je priložena)" : "";
+  const sta = p.vrsta === "objava" || p.vrsta === "reel" ? recenicaOProizvodu(proizvod) : "";
   switch (p.vrsta) {
     case "video":
       return "[Kupac je poslao video koji ne možeš da pogledaš]";
     case "audio":
       return "[Kupac je poslao glasovnu poruku koju ne možeš da preslušaš]";
     case "objava":
-      return `[Kupac je podelio objavu sa Instagrama${naslov}]${slika}`;
+      return `[Kupac je podelio objavu sa Instagrama${naslov}${sta}]${slika}`;
     case "reel":
-      return `[Kupac je podelio reel sa Instagrama${naslov}; video ne možeš da pogledaš]`;
+      return `[Kupac je podelio reel sa Instagrama${naslov}${sta}; video ne možeš da pogledaš]`;
     case "prica":
       return `[Kupac odgovara na priču sa ovog profila]${slika}`;
     case "pominjanje":

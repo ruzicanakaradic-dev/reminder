@@ -1193,3 +1193,23 @@ potvrdu; kupcu se ništa ne šalje, u prepisku ide beleška `BELESKA_ODBIJENO`, 
 
 **Bez migracije.** Pravilo čita postojeće beleške u `poruke`, pa važi i za ranije predate razgovore. Bedž u navigaciji
 broji i dalje samo nacrte (`stanjeAsistenta` ne čita predate razgovore).
+
+## Dodatak: deljene objave i proizvod iz kataloga (11. dec 2026)
+
+**Zašto.** Kupci najčešće podele objavu sa Instagrama i pitaju „može li ovo?“. Model vidi samo opis objave (i sliku, kad
+se preuzme), a pravilo je bilo da proizvod prepozna samo po nazivu, pa je pitao kupca koji je kolač ili čekao Ružicu. Pred
+praznike to usporava porudžbine.
+
+**Izmena.** Adresa deljene objave/reela (`lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=…`) nosi ID objave koji je isti
+za svakog kupca koji je podeli (menja se samo potpis). Vlasnica na ekranu razgovora, ispod kupčeve poruke sa objavom,
+jednom izabere koji proizvod iz kataloga je na njoj („Koji proizvod je na ovoj objavi?“). Veza se čuva u stavci kataloga
+(`asistent_podesavanja.katalog[].objave`, najviše 30 ID-jeva po proizvodu; jedna objava pripada jednom proizvodu). Od tada
+oznaka priloga za model kaže „na ovoj objavi je proizvod iz kataloga „X“ (kategorija), tako ju je označila vlasnica“, a
+pravilo u promptu kaže da odmah odgovori o tom proizvodu (cena, minimum, sastav) i nastavi ka porudžbini.
+
+**Opis objave.** Bez veze, ako opis objave pominje tačno jedan aktivan proizvod (naziv od bar 6 slova, cela reč, bez
+kvačica), oznaka kaže „opis objave pominje proizvod …“, a model to potvrdi jednom rečenicom. Isti naziv u dve kategorije
+daje samo naziv. Inače pita, ne nagađa po izgledu. Na ekranu razgovora takav proizvod je ponuđen kao predlog.
+
+**Bez migracije.** `objave` je novo opciono polje u JSON-u kataloga. Sakriven proizvod ne važi ni za objave. Čuvanje forme
+„Podešavanja“ zadržava veze iz baze za proizvode koji postoje (forma ne prepisuje vezu napravljenu u međuvremenu).
