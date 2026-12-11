@@ -297,7 +297,7 @@ async function obradiZakljucan(userId: string, razgovorId: string, opcije: Opcij
   // Slike iz kupčevih poruka (i deljene objave koje su slika) model dobija da ih
   // vidi. Preuzimaju se samo za ovaj odgovor; ono što ne stigne ostaje oznaka.
   const slikeZaModel = await preuzmiSlikeZaModel(adreseSlikaZaModel(istorija));
-  const zaModel = porukeZaModel(istorija, slikeZaModel);
+  const zaModel = porukeZaModel(istorija, slikeZaModel, podesavanja.katalog);
   if (!zaModel) return { status: "preskoceno", razlog: "nema_poruke" };
 
   // Slike koje je kupac poslao idu u podatke porudžbine (pa u nacrt) bez modela.
@@ -355,7 +355,7 @@ async function obradiZakljucan(userId: string, razgovorId: string, opcije: Opcij
     const { tekst } = await saSlikamaPaBez(
       () => petlja(sistem, zaModel, k, racun, koraci, prekid.signal),
       // Slika koju model odbije (oštećena, prevelika) ne sme da ućutka asistenta: isti razgovor još jednom, samo sa oznakama.
-      slikeZaModel.size > 0 ? () => petlja(sistem, porukeZaModel(istorija) ?? [], k, racun, koraci, prekid.signal) : null,
+      slikeZaModel.size > 0 ? () => petlja(sistem, porukeZaModel(istorija, new Map(), podesavanja.katalog) ?? [], k, racun, koraci, prekid.signal) : null,
       () => koraci.length === 0
     );
     const modelMs = Date.now() - modelOd;

@@ -21,6 +21,9 @@ export type KatalogStavka = {
   min_kolicina: number; // najmanja porudžbina, u jedinici stavke
   jedinica: Jedinica;
   aktivan: boolean; // false = sakriveno od asistenta (bez brisanja)
+  // Instagram ID-jevi objava na kojima je ovaj proizvod (vlasnica ih vezuje na ekranu
+  // razgovora). Kad kupac podeli takvu objavu, asistent zna koji je proizvod. Nema ih = polje izostaje.
+  objave?: string[];
 };
 
 export type RezimRada = "uvek" | "van_radnog_vremena";

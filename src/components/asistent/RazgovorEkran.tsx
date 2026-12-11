@@ -7,6 +7,9 @@ import { AlertTriangle, ArrowLeft, Check, ClipboardList, Copy, ExternalLink, Han
 import { napraviNacrtIzRazgovoraAction, odbijRazgovorAction, odgovoriKupcuAction, rezimRazgovoraPoIdAction } from "@/app/asistent/actions";
 import { razumljivaPoruka } from "@/lib/greske";
 import { PriloziPoruke } from "@/components/asistent/PriloziPoruke";
+import { ObjavaProizvod } from "@/components/asistent/ObjavaProizvod";
+import { idObjave } from "@/lib/asistent/prilozi";
+import type { KljucProizvoda } from "@/lib/asistent/objave-pravila";
 import type { Prilog, RezimRazgovora, SmerPoruke } from "@/lib/asistent/tipovi";
 import { BELESKA_ODBIJENO } from "@/lib/asistent/predaja-pravila";
 
@@ -28,6 +31,18 @@ export type PorukaURazgovoru = {
 
 const MAX_ODGOVOR = 1500;
 
+// Deljene objave u ovom razgovoru: aktivni proizvodi za izbor, objave koje je
+// vlasnica već vezala za proizvod i predlozi iz opisa objave (po ID-ju objave).
+export type ObjaveRazgovora = {
+  proizvodi: KljucProizvoda[];
+  veze: Record<string, KljucProizvoda>;
+  predlozi: Record<string, KljucProizvoda>;
+};
+
+// ID-jevi deljenih objava u poruci, bez ponavljanja.
+const objaveUPoruci = (m: PorukaURazgovoru): string[] =>
+  [...new Set(m.prilozi.map((p) => idObjave(p)).filter((x): x is string => x != null))];
+
 // Asistent je predao razgovor i on čeka vlasnicu (vidi `predaja-pravila.ts`).
 export type CekaTebe = { razlog: string; kupacPonovo: boolean; predato: string };
 
@@ -44,6 +59,7 @@ export function RazgovorEkran({
   nacrtId,
   prikupljeno,
   cekaTebe: pocetnoCekaTebe = null,
+  objave = null,
   poruke: pocetne,
 }: {
   id: string;
@@ -58,6 +74,7 @@ export function RazgovorEkran({
   nacrtId: string | null;
   prikupljeno: string; // šta je asistent zapisao („Reforma 2 kg · 12.12.2026.“); "" = ništa
   cekaTebe?: CekaTebe | null; // asistent je predao razgovor i čeka se njena odluka
+  objave?: ObjaveRazgovora | null; // null = asistent nema katalog (izbor proizvoda se ne prikazuje)
   poruke: PorukaURazgovoru[];
 }) {
   const router = useRouter();
@@ -74,6 +91,7 @@ export function RazgovorEkran({
   const [cekaTebe, setCekaTebe] = useState(pocetnoCekaTebe);
   const [potvrdaOdbijanja, setPotvrdaOdbijanja] = useState(false);
   const [greskaOdluke, setGreskaOdluke] = useState<string | null>(null);
+  const [vezeObjava, setVezeObjava] = useState<Record<string, KljucProizvoda>>(objave?.veze ?? {});
   const dno = useRef<HTMLDivElement>(null);
   const poljeOdgovora = useRef<HTMLTextAreaElement>(null);
 
@@ -86,6 +104,10 @@ export function RazgovorEkran({
       setGreska("Kopiranje nije uspelo. Označi tekst poruke i kopiraj ga ručno.");
     }
   }
+
+  // Poruka u kojoj se objava prvi put pojavljuje (tu stoji izbor proizvoda).
+  const prvaObjava = new Map<string, string>();
+  for (const m of poruke) if (m.smer === "kupac") for (const oid of objaveUPoruci(m)) if (!prvaObjava.has(oid)) prvaObjava.set(oid, m.id);
 
   useEffect(() => {
     dno.current?.scrollIntoView({ block: "end" });
@@ -357,6 +379,27 @@ export function RazgovorEkran({
                     <PriloziPoruke slike={m.slike} prilozi={m.prilozi} imaTekst={m.tekst !== ""} />
                     {m.tekst}
                   </div>
+                  {objave && m.smer === "kupac" &&
+                    objaveUPoruci(m)
+                      // ista objava podeljena više puta: izbor samo kod prve
+                      .filter((oid) => prvaObjava.get(oid) === m.id)
+                      .map((oid) => (
+                        <ObjavaProizvod
+                          key={oid}
+                          objavaId={oid}
+                          proizvodi={objave.proizvodi}
+                          vezan={vezeObjava[oid] ?? null}
+                          predlog={objave.predlozi[oid] ?? null}
+                          promenjeno={(id, p) =>
+                            setVezeObjava((prev) => {
+                              const sledece = { ...prev };
+                              if (p) sledece[id] = p;
+                              else delete sledece[id];
+                              return sledece;
+                            })
+                          }
+                        />
+                      ))}
                   {m.greska && <span className="text-[11px] text-muted mt-0.5">asistent nije uspeo da odgovori; poslata je zamenska poruka</span>}
                   {m.neposlato && (
                     <div className="max-w-[85%] mt-1 flex flex-col items-end gap-1 text-right">

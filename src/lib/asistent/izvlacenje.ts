@@ -53,7 +53,7 @@ export async function procitajPrepisku(u: {
   const pocetak = Date.now();
   try {
     const poruke = await poslednjePoruke(u.userId, u.razgovor.id, PORUKA_ZA_IZVLACENJE);
-    const zaModel = porukaZaIzvlacenje(poruke, sada);
+    const zaModel = porukaZaIzvlacenje(poruke, sada, u.podesavanja.katalog);
     if (!zaModel) return { status: "preskoceno", razlog: "nema_poruka" };
 
     const model = asistentModel();

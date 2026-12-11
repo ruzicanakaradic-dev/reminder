@@ -8,6 +8,7 @@
 
 import { KorisnickaGreska } from "@/lib/greske";
 import { normalizePhone } from "@/lib/telefon";
+import { ocistiObjave } from "@/lib/asistent/prilozi";
 import {
   DEFAULT_ASISTENT_PODESAVANJA,
   OZNAKA_JEDINICE,
@@ -74,6 +75,7 @@ function stavkaKataloga(red: unknown): KatalogStavka | string | null {
   const cena = broj(r.cena_po_kg);
   if (cena == null || cena <= 0) return `Proizvod „${naziv}“ nema ispravnu cenu. Upiši cenu veću od nule.`;
   const min = broj(r.min_kolicina);
+  const objave = ocistiObjave(r.objave);
   if (min == null || min <= 0) {
     return `Proizvod „${naziv}“ nema ispravnu najmanju količinu. Upiši broj veći od nule.`;
   }
@@ -84,6 +86,7 @@ function stavkaKataloga(red: unknown): KatalogStavka | string | null {
     min_kolicina: Math.round(min * 100) / 100,
     jedinica: jedinica(r.jedinica),
     aktivan: r.aktivan !== false, // sve što nije izričito sakriveno je aktivno
+    ...(objave.length ? { objave } : {}),
   };
 }
 

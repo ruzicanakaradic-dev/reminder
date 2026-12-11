@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { imaAsistenta, sacuvajAsistentPodesavanja } from "@/lib/asistent/podesavanja";
+import { imaAsistenta, poveziObjavu, sacuvajAsistentPodesavanja } from "@/lib/asistent/podesavanja";
+import type { KljucProizvoda } from "@/lib/asistent/objave-pravila";
 import {
   dopuniNacrtIzPrepiske,
   odbijNacrt,
@@ -139,6 +140,17 @@ export async function odbijRazgovorAction(razgovorId: string): Promise<Rezultat<
     revalidatePath("/");
     revalidatePath("/asistent");
     return ok;
+  });
+}
+
+// Deljena objava → proizvod iz kataloga (ili `null` = ukloni vezu). Važi za sve
+// buduće razgovore u kojima kupac podeli istu objavu.
+export async function poveziObjavuAction(objavaId: string, proizvod: KljucProizvoda | null): Promise<Rezultat<KljucProizvoda | null>> {
+  return pokusaj("poveziObjavu", async () => {
+    const p = proizvod ? { kategorija: String(proizvod.kategorija ?? ""), naziv: String(proizvod.naziv ?? "") } : null;
+    const data = await poveziObjavu(String(objavaId), p);
+    revalidatePath("/asistent");
+    return data;
   });
 }
 

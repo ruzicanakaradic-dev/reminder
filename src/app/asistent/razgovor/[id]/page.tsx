@@ -7,7 +7,9 @@ import { razlogNeposlate } from "@/lib/asistent/tipovi";
 import { adresaRazgovora, procitajFilter } from "@/lib/asistent/filter-razgovora";
 import { danasBeograd } from "@/lib/asistent/validacija";
 import { SetupNotice } from "@/components/SetupNotice";
-import { RazgovorEkran } from "@/components/asistent/RazgovorEkran";
+import { RazgovorEkran, type ObjaveRazgovora } from "@/components/asistent/RazgovorEkran";
+import { ucitajAsistentPodesavanja } from "@/lib/asistent/podesavanja";
+import { objaveZaEkran } from "@/lib/asistent/objave-pravila";
 import { nazivKupca } from "@/components/asistent/RazgovorKartica";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +30,13 @@ export default async function RazgovorPage({
   const detalj = await ucitajRazgovor(id);
   if (!detalj) notFound();
   const { razgovor, poruke, prozorOtvoren, nacrtId, prikupljeno, cekaTebe } = detalj;
+  // Katalog za izbor „koji proizvod je na objavi“. Bez njega ekran radi kao ranije.
+  const objave: ObjaveRazgovora | null = await ucitajAsistentPodesavanja()
+    .then((u) => objaveZaEkran(u.podesavanja.katalog, poruke.flatMap((m) => (m.smer === "kupac" ? m.drugi_prilozi : []))))
+    .catch((e: unknown) => {
+      if (e && typeof e === "object" && "digest" in e) throw e;
+      return null;
+    });
 
   return (
     <RazgovorEkran
@@ -43,6 +52,7 @@ export default async function RazgovorPage({
       nacrtId={nacrtId}
       prikupljeno={prikupljeno}
       cekaTebe={cekaTebe ? { razlog: cekaTebe.razlog, kupacPonovo: cekaTebe.kupacPonovo, predato: preKoliko(cekaTebe.predatoU) } : null}
+      objave={objave}
       poruke={poruke.map((m) => {
         const neposlato = razlogNeposlate(m.greska);
         return {
