@@ -1,5 +1,6 @@
 import "server-only";
 import { ClientResponseError } from "pocketbase";
+import type PocketBase from "pocketbase";
 import { KorisnickaGreska } from "@/lib/greske";
 import { pbUser, pbUserVerified } from "@/lib/pb/server";
 import type { NacrtPodaci, Poruka, Razgovor, RezimRazgovora } from "@/lib/asistent/tipovi";
@@ -23,6 +24,7 @@ import { MAX_PORUKA_KUPCU, imaPrikupljenog, nacrtIzRazgovora, sazetakPrikupljeno
 import { DANA_PRETRAGE, danasBeograd, dodajDane, type PravilaPorudzbine } from "@/lib/asistent/validacija";
 import { opisPriloga } from "@/lib/asistent/prilozi";
 import { BEZ_FILTERA, graniceFiltera, type FilterRazgovora } from "@/lib/asistent/filter-razgovora";
+import { BELESKA_ODBIJENO, cekaVlasnicu, type CekaVlasnicu } from "@/lib/asistent/predaja-pravila";
 
 // Tab „Razgovori“ (docs/asistent-spec.md §6, F4): razgovori sa kupcima na
 // Instagramu, prepiska, Preuzmi / Vrati asistentu i ručni odgovor.
@@ -111,6 +113,8 @@ export type RazgovorDetalj = {
   // Vlasnica može sama da napravi nacrt kad ga asistent nije poslao; tada se
   // prepiska čita ponovo, pa ovo nije sve što će ući u nacrt.
   prikupljeno: string;
+  // Asistent je predao razgovor i on čeka vlasnicu (prihvati, odgovori ili odbij); null = ne čeka.
+  cekaTebe: CekaVlasnicu | null;
 };
 
 export async function ucitajRazgovor(id: string): Promise<RazgovorDetalj | null> {
@@ -125,12 +129,16 @@ export async function ucitajRazgovor(id: string): Promise<RazgovorDetalj | null>
       skipTotal: true,
     }),
   ]);
+  const svePoruke = (poruke.items as Rec[]).map(porukaIzZapisa).reverse();
+  const nacrtId = (nacrti.items[0] as Rec | undefined)?.id ?? null;
   return {
     razgovor: z.razgovor,
-    poruke: (poruke.items as Rec[]).map(porukaIzZapisa).reverse(),
+    poruke: svePoruke,
     prozorOtvoren: prozorOtvoren(z.razgovor.prozor_do),
-    nacrtId: (nacrti.items[0] as Rec | undefined)?.id ?? null,
+    nacrtId,
     prikupljeno: imaPrikupljenog(z.razgovor.prikupljeno) ? sazetakPrikupljenog(z.razgovor.prikupljeno) : "",
+    // Dok nacrt čeka potvrdu, odluka je na ekranu nacrta.
+    cekaTebe: nacrtId ? null : cekaVlasnicu(z.razgovor.rezim, svePoruke),
   };
 }
 
@@ -212,6 +220,85 @@ export async function nacrtIzPrepiske(
   const prikupljeno = citanje.status === "procitano" ? citanje.prikupljeno : razgovor.prikupljeno;
   const napomena = napomenaCitanja(citanje);
   return { citanje, nacrt: nacrtIzRazgovora(prikupljeno, pravila, napomena ? [napomena] : [], uvod) };
+}
+
+// ── Razgovori koje je asistent predao vlasnici (vrh ekrana „Danas“) ─────
+
+export type PredatRazgovor = CekaVlasnicu & {
+  razgovor: Razgovor;
+  poslednjaKupca: string; // poslednja poruka kupca (tekst ili opis priloga); "" = nema
+};
+
+const NAJVISE_PREDATIH = 20;
+
+// Razgovori koje je asistent predao vlasnici i koji još čekaju nju (pravilo je u
+// `predaja-pravila.ts`). Razgovor čiji nacrt već čeka potvrdu (`saNacrtom`) se
+// preskače: na „Danas“ već stoji kao nacrt. `pb` je klijent sa tokenom prijavljene
+// korisnice, pa izolaciju i ovde garantuju PocketBase pravila.
+export async function predatiCekaju(pb: PocketBase, saNacrtom: ReadonlySet<string>): Promise<PredatRazgovor[]> {
+  // Beleške o predaji u razgovorima koji su još kod vlasnice, najnovije prve.
+  const predaje = await pb.collection("poruke").getList(1, 200, {
+    filter:
+      'smer = "sistem" && razgovor.kanal = "instagram" && razgovor.rezim = "ruzica"' +
+      ' && (tekst ~ "Asistent je predao razgovor" || tekst ~ "Razgovor je predat")',
+    sort: "-created",
+    expand: "razgovor",
+    skipTotal: true,
+  });
+  const poslednja = new Map<string, { razgovor: Razgovor; od: string }>();
+  for (const r of predaje.items as Rec[]) {
+    const rid = String(r.razgovor ?? "");
+    const z = (r.expand as { razgovor?: Rec } | undefined)?.razgovor;
+    if (!rid || !z || saNacrtom.has(rid) || poslednja.has(rid)) continue;
+    poslednja.set(rid, { razgovor: razgovorIzZapisa(z), od: String(r.created ?? "") });
+    if (poslednja.size >= NAJVISE_PREDATIH) break;
+  }
+  if (poslednja.size === 0) return [];
+
+  // Sve od poslednje predaje (da li je odgovorila, potvrdila, odbila) i poslednja poruka kupca.
+  const ids = [...poslednja.keys()];
+  const posleUslov = ids.map((rid) => pb.filter("(razgovor = {:rid} && created >= {:od})", { rid, od: poslednja.get(rid)!.od })).join(" || ");
+  const kupacUslov = ids.map((rid) => pb.filter("razgovor = {:rid}", { rid })).join(" || ");
+  const [posle, kupca] = await Promise.all([
+    pb.collection("poruke").getList(1, 500, { filter: posleUslov, sort: "-created", fields: "id,razgovor,smer,tekst,prilozi,created", skipTotal: true }),
+    pb.collection("poruke").getList(1, 200, {
+      filter: `smer = "kupac" && (${kupacUslov})`,
+      sort: "-created",
+      fields: "id,razgovor,smer,tekst,prilozi,created",
+      skipTotal: true,
+    }),
+  ]);
+  const poRazgovoru = new Map<string, Poruka[]>();
+  for (const r of posle.items as Rec[]) {
+    const p = porukaIzZapisa(r);
+    poRazgovoru.set(p.razgovor_id, [...(poRazgovoru.get(p.razgovor_id) ?? []), p]);
+  }
+  const poslednjaKupca = new Map<string, string>();
+  for (const r of kupca.items as Rec[]) {
+    const p = porukaIzZapisa(r);
+    if (poslednjaKupca.has(p.razgovor_id)) continue;
+    const prilozi = opisPriloga(p.prilozi.length, p.drugi_prilozi);
+    poslednjaKupca.set(p.razgovor_id, [p.tekst.trim(), prilozi].filter(Boolean).join(" · "));
+  }
+
+  const rezultat: PredatRazgovor[] = [];
+  for (const [rid, { razgovor }] of poslednja) {
+    const ceka = cekaVlasnicu(razgovor.rezim, poRazgovoru.get(rid) ?? []);
+    if (ceka) rezultat.push({ ...ceka, razgovor, poslednjaKupca: poslednjaKupca.get(rid) ?? "" });
+  }
+  return rezultat;
+}
+
+// „Odbij“ na ekranu razgovora koji je asistent predao: vlasnica ne prihvata ono
+// što kupac traži, pa razgovor više ne stoji na vrhu „Danas“. Kupcu se NIŠTA ne
+// šalje (ako hoće da mu kaže, odgovori pre toga); asistent i dalje ćuti, jer je
+// razgovor kod nje. Upisuje se samo beleška u prepisku.
+export async function odbijRazgovor(razgovorId: string): Promise<true> {
+  const z = await svojRazgovor(razgovorId);
+  if (!z || z.razgovor.kanal !== "instagram") throw new KorisnickaGreska("Razgovor nije pronađen.");
+  const userId = await proverena();
+  await upisiPoruku(userId, z.razgovor.id, { smer: "sistem", tekst: BELESKA_ODBIJENO });
+  return true;
 }
 
 export type IshodOdgovora = { poruka: Poruka; rezim: RezimRazgovora };

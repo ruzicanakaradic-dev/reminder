@@ -17,7 +17,7 @@ import {
 } from "@/lib/asistent/db";
 import { DANA_PRETRAGE, danasBeograd, dodajDane, podesavanjaIzZapisa } from "@/lib/asistent/validacija";
 import { porukaBezDopune } from "@/lib/asistent/izvlacenje-pravila";
-import { nacrtIzPrepiske } from "@/lib/asistent/razgovori";
+import { nacrtIzPrepiske, predatiCekaju, type PredatRazgovor } from "@/lib/asistent/razgovori";
 import {
   MAX_PORUKA_KUPCU,
   UVOD_DOPUNJENOG_NACRTA,
@@ -95,14 +95,16 @@ export type PregledAsistenta = {
   dostupan: boolean; // nalog ima asistenta (svoj red podešavanja)
   cekaju: NacrtSaRazgovorom[]; // čekaju odluku: pravi nacrti prvi, test nacrti na kraju
   naCekanju: number; // koliko PRAVIH nacrta čeka (test se ne broji)
+  predati: PredatRazgovor[]; // razgovori koje je asistent predao vlasnici i koji čekaju nju
 };
 
-const NEMA_PREGLEDA: PregledAsistenta = { dostupan: false, cekaju: [], naCekanju: 0 };
+const NEMA_PREGLEDA: PregledAsistenta = { dostupan: false, cekaju: [], naCekanju: 0, predati: [] };
 
 // Sve što početna („Danas“) i navigacija treba da znaju o asistentu.
 // Nikad ne baca i nikad ne preusmerava: bez prijave, bez šeme ili bez veze
 // vraća „nema“, pa početna i navigacija rade kao i pre asistenta.
-export async function pregledAsistenta(): Promise<PregledAsistenta> {
+// `predati: false` (bedž u navigaciji) preskače čitanje predatih razgovora.
+export async function pregledAsistenta({ predati: saPredatima = true }: { predati?: boolean } = {}): Promise<PregledAsistenta> {
   try {
     const ctx = await pbUserOrNull();
     if (!ctx) return NEMA_PREGLEDA;
@@ -116,10 +118,17 @@ export async function pregledAsistenta(): Promise<PregledAsistenta> {
     });
     const svi = (cekaju.items as Rec[]).map(izZapisa);
     const pravi = svi.filter((z) => !z.test);
+    // Predati razgovori su dodatak: ako njihovo čitanje ne uspe, nacrti se i dalje vide.
+    const saNacrtom = new Set(svi.map((z) => z.nacrt.razgovor_id).filter(Boolean));
+    const predati = !saPredatima ? [] : await predatiCekaju(ctx.pb, saNacrtom).catch((e: unknown) => {
+      console.error("[asistent] predati razgovori nisu pročitani:", e instanceof Error ? e.message : e);
+      return [];
+    });
     return {
       dostupan: true,
       cekaju: [...pravi, ...svi.filter((z) => z.test)],
       naCekanju: pravi.length,
+      predati,
     };
   } catch {
     return NEMA_PREGLEDA;
@@ -128,7 +137,7 @@ export async function pregledAsistenta(): Promise<PregledAsistenta> {
 
 // Za bedž u navigaciji: ima li nalog asistenta i koliko nacrta čeka potvrdu.
 export async function stanjeAsistenta(): Promise<StanjeAsistenta> {
-  const p = await pregledAsistenta();
+  const p = await pregledAsistenta({ predati: false });
   return { dostupan: p.dostupan, naCekanju: p.naCekanju };
 }
 
