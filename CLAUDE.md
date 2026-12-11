@@ -26,6 +26,7 @@ Aplikacija za vođenje porudžbina domaćih kolača: porudžbine, kupci, kalenda
 - `POCKETBASE_ADMIN_EMAIL`, `POCKETBASE_ADMIN_PASSWORD` — superuser (za cron i push)
 - `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `CRON_SECRET`
 - Bez `POCKETBASE_URL`, data stranice prikazuju `SetupNotice` umesto pada.
+- `READONLY_MCP_TOKEN` (bar 32 znaka) + `READONLY_MCP_USER_ID` ili `READONLY_MCP_SVE_KORISNICE=1` — MCP server samo za čitanje (vidi dole).
 
 ## Šema baze
 - `pocketbase/pb_schema.json` — uvoz: PocketBase admin → Settings → Import collections, **Merge uključen**
@@ -232,3 +233,17 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   prepozna u katalogu ostaje u `prikupljeno.nepoznate_stavke` (samo za vlasnicu i ručni nacrt; ne ulazi u cenu).
   Tvrdo se odbija: neispravan/prošao datum, pun dan, dostava kad je spisak mesta prazan. Ekran nacrta
   prikazuje `za_odluku` na vrhu i iznad dugmeta Potvrdi; u porudžbinu ne ulazi.
+
+## MCP server samo za čitanje (`/api/mcp`)
+Claude (konektor) čita PocketBase bazu bez prijave korisnice. NEMA upisa.
+- Protokol: MCP „Streamable HTTP“ bez sesija i bez SSE — POST JSON-RPC, odgovor JSON (GET/DELETE → 405).
+  Ručno napisan (bez MCP SDK paketa): `src/lib/mcp/pravila.ts` (ČISTO: token, opseg, provera ulaza, protokol, alati),
+  `src/lib/mcp/izvor.ts` (upiti preko `pbAdmin()`), ruta `src/app/api/mcp/route.ts`. Testovi: `pravila.test.ts`.
+- Zaštita: `Authorization: Bearer <READONLY_MCP_TOKEN>` ili `x-api-key`. Bez tokena (ili kraćeg od 32 znaka) zatvoreno.
+- Opseg: `READONLY_MCP_USER_ID` = samo podaci te korisnice (svaki upit dobija `user = {:uid}`);
+  `READONLY_MCP_SVE_KORISNICE=1` = sve korisnice. Bez jednog od dva ruta vraća 503.
+- Alati: `spisak_kolekcija`, `lista_zapisa` (filter/sort/polja/strane, najviše 200 po strani), `jedan_zapis`.
+- Vide se samo kolekcije iz `DOZVOLJENE_KOLEKCIJE`; NIKAD `_superusers`, `ig_veze`, `push_subscriptions`.
+  Iz `users` samo `POLJA_KORISNICE` (bez emaila, lozinke, tokena). Nova kolekcija se ne vidi dok se ne doda u spisak.
+- Filter se spaja kao `(opseg) && (filter)`, pa mora imati uravnotežene zagrade van navodnika; `@collection`, `@request`,
+  `_via_` ka nedozvoljenim kolekcijama i tajna polja su odbijeni (`ZABRANJENE_RECI`). Bez `expand`.
