@@ -95,43 +95,31 @@ export type PregledAsistenta = {
   dostupan: boolean; // nalog ima asistenta (svoj red podešavanja)
   cekaju: NacrtSaRazgovorom[]; // čekaju odluku: pravi nacrti prvi, test nacrti na kraju
   naCekanju: number; // koliko PRAVIH nacrta čeka (test se ne broji)
-  potvrdjene: string[]; // id-jevi porudžbina nastalih iz nacrta, najskorije potvrđene prve
 };
 
-const NEMA_PREGLEDA: PregledAsistenta = { dostupan: false, cekaju: [], naCekanju: 0, potvrdjene: [] };
+const NEMA_PREGLEDA: PregledAsistenta = { dostupan: false, cekaju: [], naCekanju: 0 };
 
 // Sve što početna („Danas“) i navigacija treba da znaju o asistentu.
 // Nikad ne baca i nikad ne preusmerava: bez prijave, bez šeme ili bez veze
 // vraća „nema“, pa početna i navigacija rade kao i pre asistenta.
-export async function pregledAsistenta(opcije: { saPotvrdjenim?: boolean } = {}): Promise<PregledAsistenta> {
+export async function pregledAsistenta(): Promise<PregledAsistenta> {
   try {
     const ctx = await pbUserOrNull();
     if (!ctx) return NEMA_PREGLEDA;
     const red = await ctx.pb.collection("asistent_podesavanja").getList(1, 1, { fields: "id", skipTotal: true });
     if (red.items.length === 0) return NEMA_PREGLEDA;
-    const [cekaju, potvrdjeni] = await Promise.all([
-      ctx.pb.collection(NACRTI).getList(1, NAJVISE_NA_CEKANJU, {
-        filter: 'status = "na_cekanju"',
-        sort: "-created",
-        expand: "razgovor",
-        skipTotal: true,
-      }),
-      opcije.saPotvrdjenim
-        ? ctx.pb.collection(NACRTI).getList(1, NAJVISE_NA_CEKANJU, {
-            filter: 'status = "potvrdjen" && order != ""',
-            sort: "-updated",
-            fields: "id,order",
-            skipTotal: true,
-          })
-        : null,
-    ]);
+    const cekaju = await ctx.pb.collection(NACRTI).getList(1, NAJVISE_NA_CEKANJU, {
+      filter: 'status = "na_cekanju"',
+      sort: "-created",
+      expand: "razgovor",
+      skipTotal: true,
+    });
     const svi = (cekaju.items as Rec[]).map(izZapisa);
     const pravi = svi.filter((z) => !z.test);
     return {
       dostupan: true,
       cekaju: [...pravi, ...svi.filter((z) => z.test)],
       naCekanju: pravi.length,
-      potvrdjene: ((potvrdjeni?.items ?? []) as Rec[]).map((r) => String(r.order ?? "")).filter(Boolean),
     };
   } catch {
     return NEMA_PREGLEDA;

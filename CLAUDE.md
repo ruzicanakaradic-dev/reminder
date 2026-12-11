@@ -195,8 +195,9 @@ Podešavanje Meta aplikacije: `docs/asistent-meta-podesavanje.md`.
   Lista vraća najviše 60 razgovora, pa je filter i put do starijih. Kartica nosi filter u adresu prepiske (povratak na isti izbor).
 - Ulaz: stavka „Asistent“ sa bedžom u bočnoj navigaciji, na telefonu dugme u gornjoj traci
   (`AsistentNav`), i kartica na `/podesavanja` — sve samo za korisnicu sa redom.
-- **„Danas“**: sekcija „Porudžbine iz poruka“ na vrhu (`AsistentNaDanas`) — nacrti koji čekaju potvrdu
-  (sa `za_odluku`) i porudžbine iz nacrta koje su potvrđene a nisu isporučene. `pregledAsistenta()`
+- **„Danas“**: sekcija „Porudžbine iz poruka“ na vrhu (`AsistentNaDanas`) — SAMO nacrti koji čekaju potvrdu
+  (sa `za_odluku`). Potvrđen nacrt je obična porudžbina (`saveOrder`) i stoji među ostalima („Za danas“, „Naredne“),
+  kao ručno uneta; posebno se ne izdvaja (Igor, 11. dec 2026). `pregledAsistenta()`
   nikad ne baca, pa početna radi i bez asistenta. Test nacrti se vide sa oznakom TEST, ali se ne broje.
 - Env: `ANTHROPIC_API_KEY` (obavezan za model; čita se samo on), `ASISTENT_MODEL`
   (podrazumevano `claude-haiku-5-5`), opciono `ASISTENT_EFFORT`, opciono `ASISTENT_SLIKE=0` (model ne dobija slike). Instagram: `META_IG_APP_ID`,
