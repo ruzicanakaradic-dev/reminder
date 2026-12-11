@@ -1163,3 +1163,17 @@ važi za sve razgovore sa Instagrama, i one započete pre nje (poruke vlasnice p
 
 **Nije provereno kroz pravi model** u razvoju (lokalno nema `ANTHROPIC_API_KEY`): pravila oko modela pokrivaju unit
 testovi, a prvo čitanje stvarne prepiske treba pogledati na produkciji (u logu: `[asistent] prepiska pročitana za nacrt: …`).
+
+## Dodatak: potvrđene porudžbine iz poruka među ostalima (11. dec 2026)
+
+**Zašto.** Igor: razgovor koji je asistent započeo, predao Ružici i koji je ona potvrdila treba da se vidi kao obična
+porudžbina, kao da ju je unela ručno. Na vrhu ekrana „Danas“ ostaje samo ono što traži njenu pažnju.
+
+**Izmena.** Sekcija „Porudžbine iz poruka“ (`AsistentNaDanas`) više nema deo „Potvrđene, još nisu isporučene“ (izmena §6
+iz F3, tačka 2). Potvrđen nacrt je već prava porudžbina (`saveOrder`, svoj redni broj i kupac), pa se vidi samo u „Za
+danas“ / „Naredne do kraja meseca“ i na listi porudžbina, kao i svaka druga. Sekcija se pojavljuje samo kad neki nacrt
+čeka potvrdu. `pregledAsistenta()` više ne čita potvrđene nacrte (opcija `saPotvrdjenim` i polje `potvrdjene` su uklonjeni).
+
+**Bez migracije.** Podaci se ne menjaju: potvrđene porudžbine su i do sada bile u `orders`; menja se samo prikaz.
+Oznaka „Iz DM asistenta“ u napomeni porudžbine ostaje (vidi se samo na detalju porudžbine).
+

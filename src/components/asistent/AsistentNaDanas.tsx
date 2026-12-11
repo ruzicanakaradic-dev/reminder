@@ -1,8 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, MessageCircle } from "lucide-react";
-import type { Order } from "@/lib/types";
 import type { NacrtSaRazgovorom } from "@/lib/asistent/nacrti";
-import { OrderCard } from "@/components/OrderCard";
 import { NacrtKartica } from "@/components/asistent/NacrtKartica";
 
 // „2 porudžbine čekaju“, „5 porudžbina čeka“ …
@@ -14,20 +12,18 @@ function cekaTekst(n: number): string {
   return `${n} porudžbina iz poruka čeka tvoju potvrdu`;
 }
 
-// Sekcija na vrhu ekrana „Danas“: sve što je stiglo preko asistenta.
-//   1) nacrti koji ČEKAJU potvrdu i pregled (istaknuti; uz njih i šta traži odluku),
-//   2) porudžbine koje su iz nacrta već potvrđene, a još nisu isporučene.
-// Kad nema ni jednog ni drugog, sekcije nema — ekran izgleda kao i pre.
+// Sekcija na vrhu ekrana „Danas“: samo ono iz poruka što čeka vlasnicu, tj.
+// nacrti koji ČEKAJU potvrdu i pregled (uz njih i šta traži odluku).
+// Potvrđen nacrt je obična porudžbina i stoji među ostalima (Za danas, Naredne),
+// kao da ju je vlasnica unela ručno. Kad ništa ne čeka, sekcije nema.
 export function AsistentNaDanas({
   cekaju,
   naCekanju,
-  potvrdjene,
 }: {
   cekaju: NacrtSaRazgovorom[];
   naCekanju: number; // pravi nacrti (bez test)
-  potvrdjene: Order[];
 }) {
-  if (cekaju.length === 0 && potvrdjene.length === 0) return null;
+  if (cekaju.length === 0) return null;
 
   return (
     <section
@@ -44,29 +40,16 @@ export function AsistentNaDanas({
         </Link>
       </div>
 
-      {cekaju.length > 0 && (
-        <div className="space-y-2.5">
-          <div className="text-sm font-extrabold text-ink">
-            {naCekanju > 0 ? cekaTekst(naCekanju) : "Nacrt iz test chata čeka da ga pregledaš"}
-          </div>
-          <div className="grid grid-cols-1 min-[861px]:grid-cols-2 gap-3">
-            {cekaju.map((z) => (
-              <NacrtKartica key={z.nacrt.id} nacrt={z.nacrt} test={z.test} kanal={z.razgovor?.kanal ?? null} />
-            ))}
-          </div>
+      <div className="space-y-2.5">
+        <div className="text-sm font-extrabold text-ink">
+          {naCekanju > 0 ? cekaTekst(naCekanju) : "Nacrt iz test chata čeka da ga pregledaš"}
         </div>
-      )}
-
-      {potvrdjene.length > 0 && (
-        <div className="space-y-2.5">
-          <div className="text-sm font-extrabold text-ink">Potvrđene, još nisu isporučene</div>
-          <div className="grid grid-cols-1 min-[861px]:grid-cols-2 gap-3">
-            {potvrdjene.map((o) => (
-              <OrderCard key={o.id} order={o} />
-            ))}
-          </div>
+        <div className="grid grid-cols-1 min-[861px]:grid-cols-2 gap-3">
+          {cekaju.map((z) => (
+            <NacrtKartica key={z.nacrt.id} nacrt={z.nacrt} test={z.test} kanal={z.razgovor?.kanal ?? null} />
+          ))}
         </div>
-      )}
+      </div>
     </section>
   );
 }
